@@ -1,0 +1,34 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Scientific artifacts & runtime data
+*.h5
+*.hdf5
+*.zarr/
+*.db
+*.sqlite*
+data/runs/
+data/uploads/
+data/benchmarks_out/
+logs/
+.snakemake/
+
+# Environment & secrets
+.env
+.env.local
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
