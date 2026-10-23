@@ -24,7 +24,6 @@ from fluxtomo.core.master_equation import MasterEquationFit, fit_conductance_mas
 from fluxtomo.core.rao_teh_numba import (
     BinaryTreeArrays,
     CoupledBranchPaths,
-    PairwiseSufficientStats,
     accumulate_pairwise_stats,
     sample_round1_independent_paths,
     screen_informative_and_directional_pairs,
@@ -121,22 +120,12 @@ def run_fluxtomo_pipeline(
     config: PipelineConfig,
     progress_cb: ProgressCallback | None = None,
 ) -> FluxTomoRunResult:
-    """
-    Execute the complete FluxTomo scientific pipeline:
-      1. Build per-site active alphabets (up to q=20, zero chimeric lumping)
-      2. Round 1 streaming heavy-light O(D * q) Rao-Teh path sampling
-      3. Directional + static MI pair screening (eliminating C4 uniform-pi blind spot)
-      4. Coupled EM Rounds (Global L-site Kinetic PLM -> Coupled Rao-Teh Gibbs sweeps)
-      5. Conductance-parameterized convex master-equation inversion + G-metric Hodge tomography
-      6. Poisson-branch-resampling confidence intervals & site-level 3D profile aggregation
-    """
-
     def emit(stage: str, pct: float, metrics: dict[str, float] | None = None) -> None:
         if progress_cb is not None:
             progress_cb(stage, pct, metrics)
 
     emit("alphabets", 0.05, None)
-    n_seqs, L = msa_aa20.shape
+    _, L = msa_aa20.shape
     alphabets = build_site_alphabets(
         msa_aa20,
         max_active_states=config.max_active_states,
@@ -166,7 +155,6 @@ def run_fluxtomo_pipeline(
     n_pairs = pairs.shape[0]
     edge_lookup = _build_edge_lookup_table(alphabets, pairs)
 
-    # Pre-build complexes and priors for all screened pairs
     pair_cpx: list[HammingComplex] = []
     pair_s0: list[np.ndarray] = []
     pair_active_edges: list[np.ndarray] = []
@@ -189,7 +177,6 @@ def run_fluxtomo_pipeline(
         pair_s0.append(s0)
         pair_active_edges.append(act)
 
-    # Accumulate stats across multiple Rao-Teh samples + coupled EM rounds
     current_paths: CoupledBranchPaths = paths_r1
     plm_result: GlobalKineticPLMResult | None = None
     em_history: list[dict[str, float]] = []
@@ -215,8 +202,6 @@ def run_fluxtomo_pipeline(
                 l2_reg=config.plm_l2_reg,
             )
 
-        # Draw rao_teh_samples_per_round trajectories; only keep last EM round's samples
-        # once coupled trajectories have equilibrated
         keep_this_round = em_idx == config.em_rounds - 1 or not config.use_global_kinetic_plm
         n_draws = (
             config.rao_teh_samples_per_round
@@ -271,9 +256,7 @@ def run_fluxtomo_pipeline(
             round_nr[p_idx] /= float(n_draws)
 
         mean_jumps = (
-            float(np.mean([np.sum(x + y) for x, y in zip(round_nf, round_nr)]))
-            if n_pairs
-            else 0.0
+            float(np.mean([np.sum(x + y) for x, y in zip(round_nf, round_nr)])) if n_pairs else 0.0
         )
         mean_plm = (
             float(np.mean(plm_result.pair_direct_scores))
@@ -304,30 +287,22 @@ def run_fluxtomo_pipeline(
     emit("master_equation_and_hodge", 0.78, None)
     emp_joint_probs = _compute_empirical_joint_probs(msa_local, pairs, alphabets)
     direct_scores = (
-        plm_result.pair_direct_scores
-        if plm_result is not None
-        else screen_scores.copy()
+        plm_result.pair_direct_scores if plm_result is not None else screen_scores.copy()
     )
-    direct_thresh = (
-        float(np.percentile(direct_scores, 65.0)) if direct_scores.size > 4 else 0.0
-    )
+    direct_thresh = float(np.percentile(direct_scores, 65.0)) if direct_scores.size > 4 else 0.0
 
-    rng = np.random.default_rng(config.seed + 999)
-
-    def _solve_one_pair(p_idx: int) -> PairTomographyRecord:
+    def _fit_one_pair(p_idx: int) -> tuple[PairTomographyRecord, np.ndarray]:
         i, j = int(pairs[p_idx, 0]), int(pairs[p_idx, 1])
         cpx = pair_cpx[p_idx]
         tau = accum_tau[p_idx]
         nf = accum_nfwd[p_idx]
         nr = accum_nrev[p_idx]
 
-        # Shift conductance prior to empirical total rate of this pair on the tree
         tot_tau = float(np.sum(tau))
         tot_jmp = float(np.sum(nf + nr))
         s0 = pair_s0[p_idx].copy()
         if tot_tau > 1e-6 and tot_jmp > 0.0:
             emp_rate = max(tot_jmp / tot_tau, 1e-5)
-            # Median baseline rate from s0
             base_rate = float(np.mean(np.exp(s0)))
             if base_rate > 1e-12:
                 s0 += np.log(emp_rate / base_rate)
@@ -363,12 +338,49 @@ def run_fluxtomo_pipeline(
             hodge=hodge,
             empirical_joint_prob=emp_joint_probs[p_idx],
         )
+        d_sc = float(direct_scores[p_idx])
+        is_dir = bool(d_sc >= direct_thresh) if plm_result is not None else True
+        rec = PairTomographyRecord(
+            site_i=i,
+            site_j=j,
+            screen_score=float(screen_scores[p_idx]),
+            direct_plm_score=d_sc,
+            is_direct_coupling=is_dir,
+            tau=tau,
+            N_fwd=nf,
+            N_rev=nr,
+            fit=fit,
+            hodge=hodge,
+            escape_edges=escapes,
+            c4_epr_ci_low=hodge.schnakenberg_C4_G,
+            c4_epr_ci_high=hodge.schnakenberg_C4_G,
+        )
+        return rec, s0
 
-        # Lightweight parametric Poisson bootstrap CI on schnakenberg_C4_G
-        ci_low = hodge.schnakenberg_C4_G
-        ci_high = hodge.schnakenberg_C4_G
-        if config.bootstrap_reps > 0 and tot_jmp >= 2.0:
-            # Draw fast Poisson count perturbations around fitted expectations
+    if n_pairs > 0 and config.n_workers > 1:
+        with ThreadPoolExecutor(max_workers=config.n_workers) as pool:
+            fit_results = list(pool.map(_fit_one_pair, range(n_pairs)))
+    else:
+        fit_results = [_fit_one_pair(p_idx) for p_idx in range(n_pairs)]
+
+    pair_records = [item[0] for item in fit_results]
+    shifted_s0_list = [item[1] for item in fit_results]
+
+    # Run full Poisson bootstrap CIs on top-300 candidates by schnakenberg_C4_G
+    if config.bootstrap_reps > 0 and n_pairs > 0:
+        emit("bootstrap_calibration", 0.88, None)
+        ranked_indices = sorted(
+            range(n_pairs),
+            key=lambda idx: -pair_records[idx].hodge.schnakenberg_C4_G,
+        )[: min(300, n_pairs)]
+
+        def _bootstrap_one(p_idx: int) -> tuple[int, float, float]:
+            rec = pair_records[p_idx]
+            nf, nr, tau = rec.N_fwd, rec.N_rev, rec.tau
+            if float(np.sum(nf + nr)) < 2.0:
+                return p_idx, rec.hodge.schnakenberg_C4_G, rec.hodge.schnakenberg_C4_G
+            cpx = pair_cpx[p_idx]
+            s0 = shifted_s0_list[p_idx]
             local_rng = np.random.default_rng(config.seed + p_idx * 31)
             boot_vals = np.empty(config.bootstrap_reps, dtype=np.float64)
             lam_f = np.maximum(nf, 0.0)
@@ -399,34 +411,18 @@ def run_fluxtomo_pipeline(
                     min_edge_count=config.min_edge_count_viable,
                 )
                 boot_vals[b_rep] = h_b.schnakenberg_C4_G
-            ci_low = float(np.percentile(boot_vals, 5.0))
-            ci_high = float(np.percentile(boot_vals, 95.0))
+            return p_idx, float(np.percentile(boot_vals, 5.0)), float(np.percentile(boot_vals, 95.0))
 
-        d_sc = float(direct_scores[p_idx])
-        is_dir = bool(d_sc >= direct_thresh) if plm_result is not None else True
-        return PairTomographyRecord(
-            site_i=i,
-            site_j=j,
-            screen_score=float(screen_scores[p_idx]),
-            direct_plm_score=d_sc,
-            is_direct_coupling=is_dir,
-            tau=tau,
-            N_fwd=nf,
-            N_rev=nr,
-            fit=fit,
-            hodge=hodge,
-            escape_edges=escapes,
-            c4_epr_ci_low=ci_low,
-            c4_epr_ci_high=ci_high,
-        )
+        if config.n_workers > 1:
+            with ThreadPoolExecutor(max_workers=config.n_workers) as pool:
+                boot_res = list(pool.map(_bootstrap_one, ranked_indices))
+        else:
+            boot_res = [_bootstrap_one(idx) for idx in ranked_indices]
 
-    if n_pairs > 0 and config.n_workers > 1:
-        with ThreadPoolExecutor(max_workers=config.n_workers) as pool:
-            pair_records = list(pool.map(_solve_one_pair, range(n_pairs)))
-    else:
-        pair_records = [_solve_one_pair(p_idx) for p_idx in range(n_pairs)]
+        for p_idx, ci_l, ci_h in boot_res:
+            pair_records[p_idx].c4_epr_ci_low = ci_l
+            pair_records[p_idx].c4_epr_ci_high = ci_h
 
-    # Sort descending by G-metric C4 entropy production
     pair_records.sort(key=lambda r: -r.hodge.schnakenberg_C4_G)
 
     emit("aggregating_profiles", 0.94, None)
