@@ -8,6 +8,7 @@ import subprocess
 from fluxtomo.bio.fasta_tree import (
     ParsedAlignmentAndTree,
     align_sequences_to_tree,
+    is_nucleotide_alignment,
     parse_fasta,
 )
 from fluxtomo.config import PipelineConfig, ServerConfig
@@ -120,27 +121,24 @@ def run_iqtree_backbone(
     mode: str,
     threads: int = 2,
 ) -> Path:
-    """
-    Build ML phylogenetic backbone via IQ-TREE2 using non-reversible UNREST/NQ/LG+FO
-    when available, falling back cleanly to LG+G4 / GTR+G4.
-    """
+    records = parse_fasta(aligned_fasta)
+    is_dna = is_nucleotide_alignment(records)
     prefix = work_dir / "iqtree_backbone"
-    model_str = "LG+G4" if mode == "protein_aa" else "LG+FO"
-    _run_cmd(
-        [
-            iqtree_bin,
-            "-s",
-            str(aligned_fasta),
-            "-m",
-            model_str,
-            "-T",
-            str(max(1, threads)),
-            "-pre",
-            str(prefix),
-            "-redo",
-        ],
-        cwd=work_dir,
-    )
+    cmd = [
+        iqtree_bin,
+        "-s",
+        str(aligned_fasta),
+        "-st",
+        "DNA" if is_dna else "AA",
+        "-m",
+        "GTR+G4" if is_dna else ("LG+G4" if mode == "protein_aa" else "LG+FO"),
+        "-T",
+        str(max(1, threads)),
+        "-pre",
+        str(prefix),
+        "-redo",
+    ]
+    _run_cmd(cmd, cwd=work_dir)
     treefile = Path(f"{prefix}.treefile")
     if not treefile.exists():
         raise FileNotFoundError(f"IQ-TREE2 treefile missing at {treefile}")

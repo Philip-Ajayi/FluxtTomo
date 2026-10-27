@@ -9,6 +9,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from fluxtomo.bio.external_tools import discover_tools
+from fluxtomo.bio.fasta_tree import is_nucleotide_alignment, parse_fasta
 from fluxtomo.config import ServerConfig
 from fluxtomo.core.alphabet import SiteAlphabet
 
@@ -141,24 +142,26 @@ def run_external_baselines(
     iqtree_ll: float | None = None
 
     if tools.hyphy is not None and tree_path is not None and fasta_path.exists():
-        out_json = work_dir / "hyphy_fel.json"
-        cmd = [
-            tools.hyphy,
-            "fel",
-            "--alignment",
-            str(fasta_path),
-            "--tree",
-            str(tree_path),
-            "--output",
-            str(out_json),
-        ]
-        proc = subprocess.run(cmd, cwd=str(work_dir), capture_output=True, text=True, timeout=300)
-        if proc.returncode == 0 and out_json.exists():
-            data = json.loads(out_json.read_text(encoding="utf-8"))
-            mle = data.get("MLE", {}).get("content", {}).get("0", [])
-            if mle:
-                hyphy_pvals = np.array([float(row[4]) for row in mle], dtype=np.float64)
-
+        records = parse_fasta(fasta_path)
+        if is_nucleotide_alignment(records):
+            out_json = work_dir / "hyphy_fel.json"
+            cmd = [
+                tools.hyphy,
+                "fel",
+                "--alignment",
+                str(fasta_path),
+                "--tree",
+                str(tree_path),
+                "--output",
+                str(out_json),
+            ]
+            proc = subprocess.run(cmd, cwd=str(work_dir), capture_output=True, text=True, timeout=300)
+            if proc.returncode == 0 and out_json.exists():
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                mle = data.get("MLE", {}).get("content", {}).get("0", [])
+                if mle:
+                    hyphy_pvals = np.array([float(row[4]) for row in mle], dtype=np.float64)
+    
     return BaselineComparison(
         potts_apc_matrix=apc,
         potts_pair_scores=pair_scores,

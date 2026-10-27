@@ -145,6 +145,9 @@ def load_run_hdf5(h5_path: Path) -> dict[str, Any]:
                 }
             )
         profiles = {k: hf["site_profiles"][k][:].tolist() for k in hf["site_profiles"].keys()}
+        direct_mat = (
+            hf["direct_score_matrix"][:].tolist() if "direct_score_matrix" in hf else None
+        )
         return {
             "n_tips": int(hf.attrs["n_tips"]),
             "n_sites": int(hf.attrs["n_sites"]),
@@ -152,6 +155,7 @@ def load_run_hdf5(h5_path: Path) -> dict[str, Any]:
             "em_history": json.loads(str(hf.attrs["em_history_json"])),
             "alphabets": json.loads(str(hf.attrs["alphabets_json"])),
             "site_profiles": profiles,
+            "direct_score_matrix": direct_mat,
             "pair_summary": pair_rows,
         }
 

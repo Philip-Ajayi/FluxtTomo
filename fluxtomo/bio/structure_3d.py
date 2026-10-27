@@ -35,7 +35,7 @@ def _extract_chain_sequence(
     if chosen_chain is None:
         best_len = -1
         for ch in model.get_chains():
-            res_cnt = sum(1 for r in ch.get_residues() if r.id[0] == " ")
+            res_cnt = sum(1 for r in ch.get_residues() if r.id[0] == " " and r.id[2] == " ")
             if res_cnt > best_len:
                 best_len = res_cnt
                 chosen_chain = ch
@@ -47,7 +47,7 @@ def _extract_chain_sequence(
     coords: dict[int, tuple[float, float, float]] = {}
 
     for res in chosen_chain.get_residues():
-        if res.id[0] != " ":
+        if res.id[0] != " " or res.id[2] != " ":
             continue
         resname = res.get_resname().strip()
         aa1 = PDBData.protein_letters_3to1_extended.get(resname, "X")
@@ -119,10 +119,19 @@ def map_profiles_to_structure(
     scale = 99.0 / max(c4_max, 1e-9)
 
     model = next(structure.get_models())
-    for ch in model.get_chains():
+    # PDBIO supports only single-character chain IDs.
+    pdb_chain_id = resolved_chain[0] if len(resolved_chain) > 1 else resolved_chain
+    for ch in list(model.get_chains()):
+        is_target = ch.id == resolved_chain
+        if len(ch.id) > 1:
+            ch.id = pdb_chain_id if is_target else ch.id[0]
         for res in ch.get_residues():
+            if res.id[0] != " " or res.id[2] != " ":
+                for atom in res.get_atoms():
+                    atom.set_bfactor(0.0)
+                continue
             rnum = int(res.id[1])
-            bfac = float(res_c4.get(rnum, 0.0) * scale) if ch.id == resolved_chain else 0.0
+            bfac = float(res_c4.get(rnum, 0.0) * scale) if is_target else 0.0
             for atom in res.get_atoms():
                 atom.set_bfactor(min(99.99, max(0.0, bfac)))
 
@@ -136,19 +145,19 @@ def map_profiles_to_structure(
         "hide everything",
         "show cartoon, flux_target",
         "color gray80, flux_target",
-        f"spectrum b, blue_white_red, flux_target and chain {resolved_chain}, minimum=0, maximum=99",
+        f"spectrum b, blue_white_red, flux_target and chain {pdb_chain_id}, minimum=0, maximum=99",
     ]
     for idx, (si, sj, score) in enumerate(top_pairs[:12]):
         ri = msa_to_res.get(si)
         rj = msa_to_res.get(sj)
         if ri is not None and rj is not None:
             pml_lines.append(
-                f"distance rq_pair_{idx}, chain {resolved_chain} and resi {ri} and name CA, "
-                f"chain {resolved_chain} and resi {rj} and name CA"
+                f"distance rq_pair_{idx}, chain {pdb_chain_id} and resi {ri} and name CA, "
+                f"chain {pdb_chain_id} and resi {rj} and name CA"
             )
             pml_lines.append(f"color orange, rq_pair_{idx}")
             pml_lines.append(
-                f"show sticks, chain {resolved_chain} and resi {ri}+{rj}"
+                f"show sticks, chain {pdb_chain_id} and resi {ri}+{rj}"
             )
     pml_lines.append("set dash_width, 3.0")
     pml_lines.append("bg_color white")
@@ -159,20 +168,20 @@ def map_profiles_to_structure(
         f"open {annotated_pdb.name}",
         "hide atoms",
         "show cartoons",
-        f"color byattribute bfactor /:{resolved_chain} palette #1d4ed8:#f8fafc:#dc2626 range 0,99",
+        f"color byattribute bfactor /:{pdb_chain_id} palette #1d4ed8:#f8fafc:#dc2626 range 0,99",
     ]
     for si, sj, _ in top_pairs[:12]:
         ri = msa_to_res.get(si)
         rj = msa_to_res.get(sj)
         if ri is not None and rj is not None:
-            cxc_lines.append(f"distance /{resolved_chain}:{ri}@CA /{resolved_chain}:{rj}@CA")
-            cxc_lines.append(f"show /{resolved_chain}:{ri},{rj} atoms")
+            cxc_lines.append(f"distance /{pdb_chain_id}:{ri}@CA /{pdb_chain_id}:{rj}@CA")
+            cxc_lines.append(f"show /{pdb_chain_id}:{ri},{rj} atoms")
     cxc_lines.append("set bgColor white")
     chimerax_path = out_dir / "visualize_fluxtomo.cxc"
     chimerax_path.write_text("\n".join(cxc_lines) + "\n", encoding="utf-8")
 
     return StructureMappingResult(
-        chain_id=resolved_chain,
+        chain_id=pdb_chain_id,
         residue_numbers=resnums,
         msa_to_resnum=msa_to_res,
         res_coords_ca=ca_coords,
