@@ -9,18 +9,12 @@ from fluxtomo.core.alphabet import AA_ALPHABET
 from fluxtomo.core.rao_teh_numba import BinaryTreeArrays
 
 
+# Complete single-nucleotide clique {A, D, E, G, V} + S in standard genetic code
+_VIRAL_CLIQUE_AA20 = np.array([0, 3, 6, 7, 19, 15], dtype=np.int32)
+
+
 @dataclass
 class GillespieLandscape:
-    """
-    Planted-truth continuous-time L-site evolutionary landscape:
-      - h: (L, q) site potential energies (lower = stable/fit)
-      - J: (L, L, q, q) symmetric equilibrium pairwise energies
-      - alpha: (L, q, q) single-site rotational skew-symmetric drive (e.g. APOBEC3)
-      - K_curl: (L, L, q, q, q) site i mutation (a->b) drive modulated by partner j state c
-      - true_epistatic_pairs: set of (i, j) pairs with nonzero planted K_curl
-      - true_equilibrium_pairs: set of (i, j) pairs with nonzero planted J
-    """
-
     name: str
     L: int
     q: int
@@ -46,21 +40,16 @@ class SimulatedTreeDataset:
 
 
 def generate_coalescent_like_tree(n_tips: int = 180, mean_height: float = 1.4, seed: int = 42) -> str:
-    """Generate a rooted bifurcating Newick tree with realistic viral branch length variation."""
     rng = np.random.default_rng(seed)
     nodes = [f"tip_{i:04d}" for i in range(n_tips)]
-    heights = np.zeros(n_tips, dtype=np.float64)
-    # Slight serial sampling spread (years/epochs) for chronological validation
     tip_ages = rng.uniform(0.0, 0.25 * mean_height, size=n_tips)
-    heights[:] = tip_ages
 
     active = list(range(n_tips))
     subtrees = list(nodes)
-    cur_h = list(heights)
+    cur_h = list(tip_ages)
 
     while len(active) > 1:
         k = len(active)
-        # Rate scales like coalescent k*(k-1)/2 normalized to target height
         wait = float(rng.exponential(mean_height / max(0.35 * k * (k - 1), 1.0)))
         idx_a, idx_b = rng.choice(k, size=2, replace=False)
         if idx_a > idx_b:
@@ -80,15 +69,11 @@ def generate_coalescent_like_tree(n_tips: int = 180, mean_height: float = 1.4, s
     return subtrees[active[0]] + ";"
 
 
-def _compute_site_rates(
-    state: np.ndarray, land: GillespieLandscape
-) -> np.ndarray:
-    """Compute exact outgoing Gillespie transition rates R[i, b] for all sites i and targets b."""
+def _compute_site_rates(state: np.ndarray, land: GillespieLandscape) -> np.ndarray:
     L, q = land.L, land.q
     rates = np.zeros((L, q), dtype=np.float64)
     for i in range(L):
         a = int(state[i])
-        # Current energy contribution involving site i
         e_a = float(land.h[i, a])
         for j in range(L):
             if j != i:
@@ -105,8 +90,7 @@ def _compute_site_rates(
                     e_b += float(land.J[i, j, b, sj])
                     curl_drive += float(land.K_curl[i, j, a, b, sj])
             dE = e_b - e_a
-            lw = 0.5 * (-dE + curl_drive)
-            lw = max(-15.0, min(15.0, lw))
+            lw = max(-15.0, min(15.0, 0.5 * (-dE + curl_drive)))
             rates[i, b] = land.base_rate * np.exp(lw)
     return rates
 
@@ -117,10 +101,6 @@ def simulate_tree_gillespie(
     mean_height: float = 1.6,
     seed: int = 42,
 ) -> SimulatedTreeDataset:
-    """
-    Exact continuous-time Gillespie simulation of the full coupled L-site Markov process
-    along a rooted phylogenetic tree.
-    """
     rng = np.random.default_rng(seed)
     seq_ids = [f"tip_{i:04d}" for i in range(n_tips)]
     nwk = generate_coalescent_like_tree(n_tips=n_tips, mean_height=mean_height, seed=seed)
@@ -130,7 +110,6 @@ def simulate_tree_gillespie(
     node_states = np.zeros((tree.n_nodes, L), dtype=np.int32)
     node_times = np.zeros(tree.n_nodes, dtype=np.float64)
 
-    # Burn-in root state to approximate stationary/initial distribution
     cur = rng.integers(0, q, size=L, dtype=np.int32)
     t_burn = 0.0
     while t_burn < 4.0:
@@ -141,13 +120,11 @@ def simulate_tree_gillespie(
         dt = float(rng.exponential(1.0 / tot_r))
         t_burn += dt
         if t_burn < 4.0:
-            probs = rates.ravel() / tot_r
-            idx = int(rng.choice(L * q, p=probs))
+            idx = int(rng.choice(L * q, p=rates.ravel() / tot_r))
             site, new_s = divmod(idx, q)
             cur[site] = new_s
     node_states[tree.root] = cur
 
-    # Pre-order branch simulation
     for u in range(tree.n_nodes - 2, -1, -1):
         p = int(tree.parent[u])
         blen = float(tree.branch_len[u])
@@ -163,8 +140,7 @@ def simulate_tree_gillespie(
             if t_el + dt > blen:
                 break
             t_el += dt
-            probs = rates.ravel() / tot_r
-            idx = int(rng.choice(L * q, p=probs))
+            idx = int(rng.choice(L * q, p=rates.ravel() / tot_r))
             site, new_s = divmod(idx, q)
             cur[site] = new_s
         node_states[u] = cur
@@ -177,8 +153,7 @@ def simulate_tree_gillespie(
         if tree.is_leaf[u]:
             row = int(tree.leaf_seq_idx[u])
             if 0 <= row < n_tips:
-                local_seq = node_states[u]
-                aa_idx = land.alphabet_aa20[local_seq]
+                aa_idx = land.alphabet_aa20[node_states[u]]
                 msa_aa20[row] = aa_idx
                 tip_dates[seq_ids[row]] = float(node_times[u])
 
@@ -198,9 +173,8 @@ def simulate_tree_gillespie(
 
 
 def make_equilibrium_landscape(L: int = 12, q: int = 4, seed: int = 10) -> GillespieLandscape:
-    """Negative Control A: Pure reversible Potts equilibrium (alpha = 0, K_curl = 0)."""
     rng = np.random.default_rng(seed)
-    aa_sub = np.array([0, 4, 8, 13, 15, 19][:q], dtype=np.int32)
+    aa_sub = _VIRAL_CLIQUE_AA20[:q].copy()
     h = rng.normal(0.0, 0.7, size=(L, q))
     J = np.zeros((L, L, q, q), dtype=np.float64)
     eq_pairs: set[tuple[int, int]] = set()
@@ -227,13 +201,8 @@ def make_equilibrium_landscape(L: int = 12, q: int = 4, seed: int = 10) -> Gille
 
 
 def make_apobec3_control_landscape(L: int = 12, q: int = 4, seed: int = 20) -> GillespieLandscape:
-    """
-    Negative Control B: Extreme single-site mutational cycling (APOBEC3 hypermutation,
-    alpha != 0) plus strong equilibrium couplings J != 0, with strictly ZERO epistatic curl (K = 0).
-    """
     land = make_equilibrium_landscape(L=L, q=q, seed=seed)
     alpha = np.zeros((L, q, q), dtype=np.float64)
-    # Strong 0 -> 1 -> 2 -> 0 single-site rotational drives across multiple sites
     for site in range(min(6, L)):
         if q >= 3:
             alpha[site, 0, 1] = +2.4
@@ -248,28 +217,18 @@ def make_apobec3_control_landscape(L: int = 12, q: int = 4, seed: int = 20) -> G
 
 
 def make_red_queen_chain_landscape(L: int = 12, q: int = 4, seed: int = 30) -> GillespieLandscape:
-    """
-    Positive Planted-Truth + Chain Confounder:
-      - Pairs (0, 1) and (3, 4) have strong planted C4 Red-Queen epistatic cycles K != 0
-      - Pair (1, 2) has strong equilibrium coupling J != 0 creating transitive chain 0-1-2
-        to verify Global Kinetic PLM suppresses spurious transitive (0, 2) epistasis
-      - Sites 6, 7 have independent APOBEC3 cycling alpha != 0 as decoys
-    """
     rng = np.random.default_rng(seed)
-    aa_sub = np.array([0, 4, 8, 13, 15, 19][:q], dtype=np.int32)
+    aa_sub = _VIRAL_CLIQUE_AA20[:q].copy()
     h = rng.normal(0.0, 0.35, size=(L, q))
     J = np.zeros((L, L, q, q), dtype=np.float64)
     alpha = np.zeros((L, q, q), dtype=np.float64)
     K_curl = np.zeros((L, L, q, q, q), dtype=np.float64)
 
     def _plant_c4(i: int, j: int, strength: float = 2.8) -> None:
-        # Cycle on states (0,0) -> (1,0) -> (1,1) -> (0,1) -> (0,0)
-        # i mutates 0->1 favored when j=0 (+strength), 1->0 favored when j=1 (-strength)
         K_curl[i, j, 0, 1, 0] += strength
         K_curl[i, j, 1, 0, 0] -= strength
         K_curl[i, j, 1, 0, 1] += strength
         K_curl[i, j, 0, 1, 1] -= strength
-        # j mutates 0->1 favored when i=1 (+strength), 1->0 favored when i=0 (-strength)
         K_curl[j, i, 0, 1, 1] += strength
         K_curl[j, i, 1, 0, 1] -= strength
         K_curl[j, i, 1, 0, 0] += strength
@@ -281,7 +240,6 @@ def make_red_queen_chain_landscape(L: int = 12, q: int = 4, seed: int = 30) -> G
             _plant_c4(i, j, strength=3.0)
             epi_pairs.add((i, j))
 
-    # Plant strong equilibrium link (1, 2) to test 0-1-2 indirect chain suppression
     eq_pairs: set[tuple[int, int]] = set()
     if L > 2:
         mat = np.zeros((q, q), dtype=np.float64)
@@ -291,7 +249,6 @@ def make_red_queen_chain_landscape(L: int = 12, q: int = 4, seed: int = 30) -> G
         J[2, 1] = mat.T
         eq_pairs.add((1, 2))
 
-    # Decoy single-site APOBEC3 cycle on site 6
     if L > 6 and q >= 3:
         alpha[6, 0, 1] = +2.0
         alpha[6, 1, 0] = -2.0
@@ -318,11 +275,6 @@ def make_red_queen_chain_landscape(L: int = 12, q: int = 4, seed: int = 30) -> G
 def shuffle_alignment_columns_preserving_tree(
     msa_aa20: np.ndarray, seed: int = 123
 ) -> np.ndarray:
-    """
-    Negative Control C: Permute sequence rows independently within each column,
-    preserving marginal residue frequencies and phylogenetic tip count while destroying
-    all inter-site couplings and branch co-evolution.
-    """
     rng = np.random.default_rng(seed)
     shuffled = msa_aa20.copy()
     for col in range(shuffled.shape[1]):
