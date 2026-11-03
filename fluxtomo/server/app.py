@@ -355,16 +355,19 @@ def create_app(
     # Serve compiled React SPA in single-container production deployment
     dist_path = frontend_dist_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if dist_path.exists() and (dist_path / "index.html").exists():
-        assets_dir = dist_path / "assets"
+        dist_resolved = dist_path.resolve()
+        assets_dir = dist_resolved / "assets"
         if assets_dir.exists():
             application.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
         @application.get("/{full_path:path}")
         async def spa_fallback(full_path: str):
-            target = dist_path / full_path
-            if full_path and target.exists() and target.is_file():
+            if full_path.startswith("api/") or full_path == "api" or full_path.startswith("ws/"):
+                raise HTTPException(status_code=404, detail="Endpoint not found")
+            target = (dist_resolved / full_path).resolve()
+            if full_path and target.is_relative_to(dist_resolved) and target.is_file():
                 return FileResponse(str(target))
-            return FileResponse(str(dist_path / "index.html"))
+            return FileResponse(str(dist_resolved / "index.html"))
 
     return application
 

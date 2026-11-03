@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import WebSocket
+import numpy as np
 
 from fluxtomo.bio.baselines import run_equilibrium_potts_baseline
 from fluxtomo.bio.external_tools import prepare_msa_and_tree
@@ -145,13 +146,16 @@ class JobWorkerPool:
 
             structure_json_path: Path | None = None
             if pdb_path is not None and pdb_path.exists():
+                consensus_aa = "".join(
+                    a.labels[int(np.argmax(a.empirical_freq))] for a in res.alphabets
+                )
                 top_pairs = [
                     (r.site_i, r.site_j, r.hodge.schnakenberg_C4_G)
                     for r in res.pair_records[:12]
                 ]
                 s_map = map_profiles_to_structure(
                     structure_path=pdb_path,
-                    ref_sequence_aa=parsed.sequences_aa[0],
+                    ref_sequence_aa=consensus_aa,
                     site_profiles=res.site_profiles,
                     top_pairs=top_pairs,
                     out_dir=work_dir / "structure_3d",
