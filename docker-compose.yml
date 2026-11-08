@@ -1,0 +1,18 @@
+services:
+  fluxtomo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fluxtomo-engine
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      - FLUXTOMO_ENV=production
+      - FLUXTOMO_DATA_DIR=/data
+      - FLUXTOMO_DB_URL=sqlite:////data/fluxtomo.db
+      - FLUXTOMO_WORKERS=4
+      - FLUXTOMO_MAX_CONCURRENT_JOBS=2
+      - FLUXTOMO_API_KEY=${FLUXTOMO_API_KEY:-}
+    restart: unless-stopped
