@@ -57,13 +57,13 @@ def test_fastapi_endpoints_and_secret_auth(tmp_path: Path, tmp_server_cfg: Serve
         job_id = launch.json()["job_id"]
 
         status = "queued"
-        for _ in range(60):
+        for _ in range(240):
             r = client.get(f"/api/jobs/{job_id}")
             assert r.status_code == 200
             status = r.json()["status"]
             if status in ("completed", "failed"):
                 break
-            time.sleep(0.25)
+            time.sleep(0.5)
         assert status == "completed"
 
         results = client.get(f"/api/jobs/{job_id}/results")

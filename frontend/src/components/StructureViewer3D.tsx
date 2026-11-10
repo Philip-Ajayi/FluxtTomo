@@ -49,7 +49,9 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
     if (!el || !structure) return;
 
     el.innerHTML = "";
-    const viewer = $3Dmol.createViewer(el, {
+    const mol =
+      ($3Dmol as unknown as { default?: typeof $3Dmol }).default ?? $3Dmol;
+    const viewer = mol.createViewer(el, {
       backgroundColor: "#070b12",
       antialias: true,
     });

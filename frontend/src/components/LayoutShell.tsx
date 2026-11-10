@@ -198,28 +198,46 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           )}
         </div>
 
-        {/* External Tool Availability Footer */}
-        {health && (
-          <div className="p-3 border-t border-slate-800/80 bg-obsidian/60">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1.5">
-              External Binaries
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(health.tools).map(([name, ok]) => (
-                <span
-                  key={name}
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                    ok
-                      ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/25"
-                      : "bg-slate-900 text-slate-500 border-slate-800"
-                  }`}
-                >
-                  {name}
-                </span>
-              ))}
-            </div>
+        {/* Optional Shared Lab API Key + External Tool Footer */}
+        <div className="p-3 border-t border-slate-800/80 bg-obsidian/60 space-y-2.5">
+          <div>
+            <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+              Lab Write Key (Optional)
+            </label>
+            <input
+              type="password"
+              defaultValue={localStorage.getItem("fluxtomo_api_key") ?? ""}
+              placeholder="X-FluxTomo-Key"
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                if (v) localStorage.setItem("fluxtomo_api_key", v);
+                else localStorage.removeItem("fluxtomo_api_key");
+              }}
+              className="w-full rounded bg-panel border border-slate-800 px-2 py-1 text-[11px] font-mono text-slate-200 placeholder:text-slate-600 focus:border-cyan-500 focus:outline-none"
+            />
           </div>
-        )}
+          {health && (
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1.5">
+                External Binaries
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(health.tools).map(([name, ok]) => (
+                  <span
+                    key={name}
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                      ok
+                        ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/25"
+                        : "bg-slate-900 text-slate-500 border-slate-800"
+                    }`}
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </aside>
 
       {/* Main Observatory Canvas */}

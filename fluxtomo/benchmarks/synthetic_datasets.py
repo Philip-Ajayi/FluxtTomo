@@ -55,10 +55,10 @@ CURATED_PRESETS: dict[str, CuratedPresetInfo] = {
 }
 
 
-def _generate_synthetic_pdb(n_sites: int, out_path: Path) -> Path:
+def _generate_synthetic_pdb(consensus_aa: str, out_path: Path) -> Path:
     """
-    Generate a physically valid alpha-helix/beta-hairpin C-alpha + backbone PDB coordinates
-    matching the preset length so 3D visualization works out-of-the-box for any preset.
+    Generate backbone PDB coordinates whose residue identities match consensus_aa
+    1-to-1 so structural alignment maps 100% of MSA positions identically.
     """
     lines: list[str] = ["HEADER    FLUXTOMO CURATED TEST STRUCTURE"]
     atom_serial = 1
@@ -68,15 +68,14 @@ def _generate_synthetic_pdb(n_sites: int, out_path: Path) -> Path:
         "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE", "P": "PRO",
         "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL",
     }
-    for res_idx in range(n_sites):
+    for res_idx, aa_ch in enumerate(consensus_aa):
         rnum = res_idx + 1
-        # Coiled-coil + beta turn geometry placing interacting pairs (0,1) and (3,4) in 3D contact
         angle = res_idx * 0.65
         radius = 8.5 + 3.0 * np.sin(res_idx * 0.4)
         x = radius * np.cos(angle)
         y = radius * np.sin(angle)
         z = res_idx * 2.4
-        res3 = aa3_map[AA_ALPHABET[res_idx % 20]]
+        res3 = aa3_map.get(aa_ch, "ALA")
         for aname, dx, dy, dz in [
             ("N", -0.8, -0.5, -0.6),
             ("CA", 0.0, 0.0, 0.0),
@@ -123,7 +122,15 @@ def generate_curated_dataset(
     tree_path = out_dir / f"{preset_id}.nwk"
     pdb_path = out_dir / f"{preset_id}.pdb"
 
+    # Compute exact column-wise consensus residue string for PDB synthesis
+    cons_chars: list[str] = []
+    for col_idx in range(sim.msa_aa20.shape[1]):
+        col = sim.msa_aa20[:, col_idx]
+        valid = col[col >= 0]
+        aa_mode = int(np.argmax(np.bincount(valid, minlength=20))) if valid.size else 0
+        cons_chars.append(AA_ALPHABET[aa_mode])
+
     fasta_path.write_text(sim.fasta_text, encoding="utf-8")
     tree_path.write_text(sim.newick_str + "\n", encoding="utf-8")
-    _generate_synthetic_pdb(info.n_sites, pdb_path)
+    _generate_synthetic_pdb("".join(cons_chars), pdb_path)
     return fasta_path, tree_path, pdb_path, info

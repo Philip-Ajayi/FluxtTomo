@@ -284,10 +284,6 @@ def _sample_branch_rao_teh_constant_njit(
     for k in range(1, K_max + 1):
         for i in range(q):
             for j in range(q):
-                tmp = 0.0
-                for m in range(q):
-                    tmp += R_pow_val(R_pows, k - 1, i, m) * R[m, j] if False else 0.0
-                # Direct inner product
                 acc = 0.0
                 for m in range(q):
                     acc += R_pows[k - 1, i, m] * R[m, j]

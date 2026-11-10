@@ -30,7 +30,11 @@ def discover_tools(srv_cfg: ServerConfig | None = None) -> ToolPaths:
         mmseqs=shutil.which(cfg.mmseqs_bin),
         iqtree=shutil.which(cfg.iqtree_bin) or shutil.which("iqtree"),
         treetime=shutil.which(cfg.treetime_bin),
-        hyphy=shutil.which(cfg.hyphy_bin),
+        hyphy=(
+            shutil.which(cfg.hyphy_bin)
+            or shutil.which("hyphymp")
+            or shutil.which("HYPHYMP")
+        ),
     )
 
 

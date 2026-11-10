@@ -54,7 +54,7 @@ def _extract_site_context_stats_njit(
       - ctx_jump_to:      (n_seg,) -1 if interval ended without site i jumping, else new state
     """
     # Estimate max segments across all branches
-    max_seg = n_nodes * 4 + jump_times.shape[0] // max(L // 4, 1) + 256
+    max_seg = n_nodes * 2 + jump_times.shape[0] + 512
     seg_neigh = np.empty((max_seg, neighbors.shape[0]), dtype=np.int16)
     seg_state = np.empty(max_seg, dtype=np.int16)
     seg_dt = np.empty(max_seg, dtype=np.float64)

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+import numpy as np
 from typing import Optional
 
 from rich.console import Console
@@ -80,13 +82,16 @@ def run_command(
     pairs_tsv, sites_tsv = export_run_tsv(res, out_dir)
 
     if pdb is not None and res.pair_records:
+        consensus_aa = "".join(
+            a.labels[int(np.argmax(a.empirical_freq))] for a in res.alphabets
+        )
         top_pairs = [
             (r.site_i, r.site_j, r.hodge.schnakenberg_C4_G)
             for r in res.pair_records[:12]
         ]
         map_profiles_to_structure(
             structure_path=pdb,
-            ref_sequence_aa=parsed.sequences_aa[0],
+            ref_sequence_aa=consensus_aa,
             site_profiles=res.site_profiles,
             top_pairs=top_pairs,
             out_dir=out_dir / "structure_3d",

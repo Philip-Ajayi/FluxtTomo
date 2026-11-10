@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     hyphy-pt \
     curl \
     && ln -sf /usr/bin/iqtree /usr/local/bin/iqtree2 \
+    && (command -v hyphy >/dev/null 2>&1 || ln -sf /usr/bin/hyphymp /usr/local/bin/hyphy) \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
