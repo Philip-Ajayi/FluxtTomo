@@ -100,3 +100,10 @@ def test_fastapi_endpoints_and_secret_auth(tmp_path: Path, tmp_server_cfg: Serve
             headers={"X-FluxTomo-Key": "lab-secret-token"},
         )
         assert auth_ok.status_code == 200
+        sec_id = auth_ok.json()["job_id"]
+        for _ in range(240):
+            sr = sec_client.get(f"/api/jobs/{sec_id}")
+            if sr.json()["status"] in ("completed", "failed"):
+                break
+            time.sleep(0.5)
+        assert sr.json()["status"] == "completed"

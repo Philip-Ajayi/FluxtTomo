@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -52,6 +54,69 @@ def _run_cmd(cmd: list[str], cwd: Path, timeout_sec: int = 1800) -> subprocess.C
             f"External tool failed ({' '.join(cmd)}):\nSTDOUT:\n{proc.stdout[-800:]}\nSTDERR:\n{proc.stderr[-800:]}"
         )
     return proc
+
+
+
+_ISO_DATE_RE = re.compile(r"(?:^|[|_/\s])(\d{4})-(\d{2})-(\d{2})(?:$|[|_/\s])")
+_DEC_YEAR_RE = re.compile(r"(?:^|[|_/\s])((?:19|20)\d{2}(?:\.\d+)?)(?:$|[|_/\s])")
+
+
+def extract_tip_dates_from_headers(records) -> dict[str, float]:
+    dates: dict[str, float] = {}
+    for rec in records:
+        header = f"{rec.seq_id} {rec.description}"
+        match = _ISO_DATE_RE.search(header)
+        if match:
+            try:
+                dt = datetime(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+                start, end = datetime(dt.year, 1, 1), datetime(dt.year + 1, 1, 1)
+                dates[rec.seq_id] = dt.year + (dt - start).total_seconds() / (end - start).total_seconds()
+                continue
+            except ValueError:
+                pass
+        match = _DEC_YEAR_RE.search(header)
+        if match:
+            dates[rec.seq_id] = float(match.group(1))
+    return dates
+
+
+def run_treetime_rooting(aligned_fasta: Path, tree_path: Path, tip_dates: dict[str, float],
+                         work_dir: Path, treetime_bin: str) -> Path:
+    out_dir = work_dir / "treetime_out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dates_path = work_dir / "treetime_dates.tsv"
+    dates_path.write_text("name\\tdate\\n" + "".join(
+        f"{name}\\t{year:.6f}\\n" for name, year in tip_dates.items()
+    ), encoding="utf-8")
+    _run_cmd([treetime_bin, "--tree", str(tree_path), "--aln", str(aligned_fasta),
+              "--dates", str(dates_path), "--outdir", str(out_dir)], cwd=work_dir, timeout_sec=900)
+    nexus = next((p for p in (out_dir / "divergence_tree.nexus", out_dir / "timetree.nexus") if p.exists()), None)
+    if nexus is None:
+        return tree_path
+    from Bio import Phylo
+    trees = list(Phylo.parse(str(nexus), "nexus"))
+    if not trees:
+        return tree_path
+    rooted = work_dir / "treetime_rooted.nwk"
+    Phylo.write(trees[0], str(rooted), "newick")
+    return rooted
+
+
+def check_codon_alignment_frame(records) -> None:
+    """Validate that aligned coding nucleotide sequences preserve triplet frame."""
+    if not records or len({len(record.sequence) for record in records}) != 1:
+        return
+    seqs = [record.sequence.upper() for record in records]
+    length = len(seqs[0])
+    chars = set("".join(seqs[:min(20, len(seqs))]).replace("U", "T"))
+    nt_only = set("ACGTN-")
+    nt_count = sum(sum(seq.count(base) for base in "ACGTU") for seq in seqs[:5])
+    total = sum(len(seq.replace("-", "")) for seq in seqs[:5])
+    if chars.issubset(nt_only) and total and nt_count / total > 0.92 and length % 3:
+        raise ValueError(
+            f"Aligned nucleotide coding sequence length ({length}) is not divisible by 3. "
+            "Align coding sequences in codon frame or supply protein FASTA."
+        )
 
 
 def run_mmseqs_clonal_prune(
@@ -195,9 +260,18 @@ def prepare_msa_and_tree(
                 "Input sequences are unaligned and MAFFT binary was not found on PATH."
             )
         cur_fasta = run_mafft_align(cur_fasta, work_dir, tools.mafft, threads=config.n_workers)
+        records_check = parse_fasta(cur_fasta)
+
+    if records_check and len({len(r.sequence) for r in records_check}) == 1:
+        seqs = [r.sequence.upper() for r in records_check]
+        chars = set("".join(seqs[:20]).replace("U", "T"))
+        nt_count = sum(sum(s.count(x) for x in "ACGTU") for s in seqs[:5])
+        total = sum(len(s.replace("-", "")) for s in seqs[:5])
+        if chars.issubset(set("ACGTN-")) and total and nt_count / total > 0.92 and len(seqs[0]) % 3:
+            raise ValueError(f"Aligned nucleotide coding sequence length ({len(seqs[0])}) is not divisible by 3; provide a codon-frame alignment.")
 
     cur_tree = newick_path
-    if cur_tree is None and tools.iqtree is not None:
+    if cur_tree is None and tools.iqtree is not None and len(records_check) >= 4:
         cur_tree = run_iqtree_backbone(
             cur_fasta,
             work_dir,
@@ -206,4 +280,11 @@ def prepare_msa_and_tree(
             threads=config.n_workers,
         )
 
+    if cur_tree is not None and tools.treetime is not None and len(records_check) >= 6 and is_nucleotide_alignment(records_check):
+        dates = extract_tip_dates_from_headers(records_check)
+        if len(dates) >= max(4, len(records_check) // 2):
+            try:
+                cur_tree = run_treetime_rooting(cur_fasta, cur_tree, dates, work_dir, tools.treetime)
+            except Exception:
+                pass
     return align_sequences_to_tree(cur_fasta, cur_tree)

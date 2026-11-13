@@ -160,13 +160,11 @@ export const App: React.FC = () => {
 
   const handleDeleteJob = async (jobId: string) => {
     await apiClient.deleteJob(jobId);
-    setJobs((prev) => {
-      const next = prev.filter((j) => j.job_id !== jobId);
-      if (selectedJobId === jobId) {
-        setSelectedJobId(next[0]?.job_id ?? null);
-      }
-      return next;
-    });
+    const next = jobs.filter((j) => j.job_id !== jobId);
+    setJobs(next);
+    if (selectedJobId === jobId) {
+      setSelectedJobId(next[0]?.job_id ?? null);
+    }
   };
 
   const handleSelectPairFromMatrix = (si: number, sj: number) => {

@@ -327,6 +327,11 @@ def _sample_branch_rao_teh_constant_njit(
 
         K = _sample_categorical_njit(k_weights)
         if K == 0:
+            if a0 != a1:
+                if write_pos < out_times.shape[0]:
+                    out_times[write_pos] = seg_t0 + 0.5 * sub_dt
+                    out_states[write_pos] = a1
+                write_pos += 1
             continue
 
         for t_idx in range(K):

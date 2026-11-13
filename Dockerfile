@@ -16,7 +16,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FLUXTOMO_HOST=0.0.0.0 \
     FLUXTOMO_PORT=8000 \
     FLUXTOMO_DATA_DIR=/data \
-    FLUXTOMO_DB_URL=sqlite:////data/fluxtomo.db
+    FLUXTOMO_DB_URL=sqlite:////data/fluxtomo.db \
+    FLUXTOMO_FRONTEND_DIST=/app/frontend/dist
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     mafft \
@@ -36,7 +37,7 @@ COPY fluxtomo/ ./fluxtomo/
 COPY Snakefile ./
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir ".[workflow]" phylo-treetime \
+    && pip install --no-cache-dir -e . phylo-treetime \
     && mkdir -p /data /tmp/numba_cache
 
 COPY --from=frontend-builder /build/frontend/dist ./frontend/dist

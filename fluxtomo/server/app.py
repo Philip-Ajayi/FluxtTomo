@@ -353,7 +353,11 @@ def create_app(
             hub.unsubscribe(job_id, websocket)
 
     # Serve compiled React SPA in single-container production deployment
-    dist_path = frontend_dist_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    dist_path = (
+        frontend_dist_dir
+        or cfg.frontend_dist
+        or Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    )
     if dist_path.exists() and (dist_path / "index.html").exists():
         dist_resolved = dist_path.resolve()
         assets_dir = dist_resolved / "assets"

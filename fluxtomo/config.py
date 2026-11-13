@@ -89,6 +89,7 @@ class ServerConfig(BaseSettings):
     port: int = 8000
     data_dir: Path = Path("./data")
     db_url: str = "sqlite:///./data/fluxtomo.db"
+    frontend_dist: Path | None = None
     max_concurrent_jobs: int = 2
     workers: int = 4
     max_upload_mb: int = 250

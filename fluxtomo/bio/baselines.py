@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 import subprocess
 
 import numpy as np
@@ -18,7 +19,10 @@ from fluxtomo.core.alphabet import SiteAlphabet
 class BaselineComparison:
     potts_apc_matrix: np.ndarray
     potts_pair_scores: np.ndarray
+    mi_apc_matrix: np.ndarray
+    mi_pair_scores: np.ndarray
     hyphy_site_pvals: np.ndarray | None
+    hyphy_meme_pvals: np.ndarray | None
     iqtree_unrest_ll: float | None
 
 
@@ -122,6 +126,74 @@ def run_equilibrium_potts_baseline(
     return apc, pair_scores
 
 
+
+def run_undirected_mi_baseline(msa_aa20, alphabets, pairs):
+    n_seqs, length = msa_aa20.shape
+    local = np.full((n_seqs, length), -1, dtype=np.int32)
+    for j, alphabet in enumerate(alphabets):
+        col = msa_aa20[:, j]
+        valid = col >= 0
+        local[valid, j] = alphabet.aa20_to_local[col[valid]]
+    raw = np.zeros((length, length), dtype=np.float64)
+    for i in range(length):
+        for j in range(i + 1, length):
+            qi, qj = alphabets[i].q_eff, alphabets[j].q_eff
+            valid = (local[:, i] >= 0) & (local[:, j] >= 0)
+            count = int(valid.sum())
+            if count < 4:
+                continue
+            joint = np.bincount(local[valid, i] * qj + local[valid, j], minlength=qi*qj).reshape(qi, qj)
+            pij = (joint + 0.05) / (count + 0.05 * qi * qj)
+            pi, pj = pij.sum(axis=1, keepdims=True), pij.sum(axis=0, keepdims=True)
+            raw[i, j] = raw[j, i] = float(np.sum(pij * np.log(pij / (pi @ pj))))
+    row_mean, global_mean = raw.mean(axis=1, keepdims=True), float(raw.mean())
+    apc = raw - (row_mean @ row_mean.T) / global_mean if global_mean > 1e-12 else raw.copy()
+    np.fill_diagonal(apc, 0.0)
+    apc = np.maximum(apc, 0.0)
+    return apc, np.asarray([apc[int(i), int(j)] for i, j in pairs], dtype=np.float64)
+
+
+def _parse_hyphy_pvalues(path: Path):
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    mle = data.get("MLE", {})
+    headers, rows = mle.get("headers", []), mle.get("content", {}).get("0", [])
+    if not rows:
+        return None
+    col = next((i for i, h in enumerate(headers) if "p-value" in str(h).lower() or "pvalue" in str(h).lower()), min(4, len(rows[0])-1))
+    return np.asarray([float(row[col]) for row in rows], dtype=np.float64)
+
+
+def run_hyphy_selection_scans(fasta_path, tree_path, hyphy_bin, work_dir):
+    values = []
+    for method in ("fel", "meme"):
+        output = work_dir / f"hyphy_{method}.json"
+        subprocess.run([hyphy_bin, method, "--alignment", str(fasta_path), "--tree", str(tree_path), "--output", str(output)],
+                       cwd=str(work_dir), capture_output=True, text=True, timeout=450, check=False)
+        values.append(_parse_hyphy_pvalues(output))
+    return values[0], values[1]
+
+
+_IQTREE_LL_RE = re.compile(r"Log-likelihood of the tree:\s*([-+]?\d+(?:\.\d+)?)")
+
+
+def run_iqtree_nonreversible_baseline(fasta_path, tree_path, iqtree_bin, work_dir, threads=2):
+    records = parse_fasta(fasta_path)
+    if len(records) < 4:
+        return None
+    dna = is_nucleotide_alignment(records)
+    prefix = work_dir / "iqtree_nonrev"
+    proc = subprocess.run([iqtree_bin, "-s", str(fasta_path), "-st", "DNA" if dna else "AA", "-te", str(tree_path),
+                           "-m", "UNREST" if dna else "NONREV", "-T", str(max(1, threads)), "-pre", str(prefix), "-redo"],
+                          cwd=str(work_dir), capture_output=True, text=True, timeout=600, check=False)
+    report = Path(f"{prefix}.iqtree")
+    if proc.returncode or not report.exists():
+        return None
+    match = _IQTREE_LL_RE.search(report.read_text(encoding="utf-8"))
+    return float(match.group(1)) if match else None
+
+
 def run_external_baselines(
     fasta_path: Path,
     tree_path: Path | None,
@@ -135,36 +207,28 @@ def run_external_baselines(
     Run internal equilibrium Potts baseline + optional HyPhy FEL & IQ-TREE2 UNREST
     when installed in the container/environment.
     """
+    work_dir.mkdir(parents=True, exist_ok=True)
     apc, pair_scores = run_equilibrium_potts_baseline(msa_aa20, alphabets, pairs)
+    mi_apc, mi_pairs = run_undirected_mi_baseline(msa_aa20, alphabets, pairs)
     tools = discover_tools(srv_cfg)
 
     hyphy_pvals: np.ndarray | None = None
+    meme_pvals: np.ndarray | None = None
     iqtree_ll: float | None = None
 
-    if tools.hyphy is not None and tree_path is not None and fasta_path.exists():
+    if tree_path is not None and tree_path.exists() and fasta_path.exists():
         records = parse_fasta(fasta_path)
-        if is_nucleotide_alignment(records):
-            out_json = work_dir / "hyphy_fel.json"
-            cmd = [
-                tools.hyphy,
-                "fel",
-                "--alignment",
-                str(fasta_path),
-                "--tree",
-                str(tree_path),
-                "--output",
-                str(out_json),
-            ]
-            proc = subprocess.run(cmd, cwd=str(work_dir), capture_output=True, text=True, timeout=300)
-            if proc.returncode == 0 and out_json.exists():
-                data = json.loads(out_json.read_text(encoding="utf-8"))
-                mle = data.get("MLE", {}).get("content", {}).get("0", [])
-                if mle:
-                    hyphy_pvals = np.array([float(row[4]) for row in mle], dtype=np.float64)
-    
+        if tools.hyphy is not None and is_nucleotide_alignment(records):
+            hyphy_pvals, meme_pvals = run_hyphy_selection_scans(fasta_path, tree_path, tools.hyphy, work_dir)
+        if tools.iqtree is not None and len(records) >= 4:
+            iqtree_ll = run_iqtree_nonreversible_baseline(fasta_path, tree_path, tools.iqtree, work_dir)
+
     return BaselineComparison(
         potts_apc_matrix=apc,
         potts_pair_scores=pair_scores,
+        mi_apc_matrix=mi_apc,
+        mi_pair_scores=mi_pairs,
         hyphy_site_pvals=hyphy_pvals,
+        hyphy_meme_pvals=meme_pvals,
         iqtree_unrest_ll=iqtree_ll,
     )

@@ -86,6 +86,21 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
     return list.sort((x, y) => Math.abs(y.curl) - Math.abs(x.curl));
   }, [detail, qi, qj]);
 
+  const { visIdxI, visIdxJ } = useMemo(() => {
+    if (!detail) return { visIdxI: [] as number[], visIdxJ: [] as number[] };
+    const margI = new Array<number>(qi).fill(0);
+    const margJ = new Array<number>(qj).fill(0);
+    for (let a = 0; a < qi; a++) for (let c = 0; c < qj; c++) {
+      const p = detail.stationary_pi[a * qj + c] ?? 0;
+      margI[a] += p; margJ[c] += p;
+    }
+    const topI = Array.from({ length: qi }, (_, idx) => idx).sort((x, y) => margI[y] - margI[x]).slice(0, Math.min(qi, 8)).sort((x, y) => x - y);
+    const topJ = Array.from({ length: qj }, (_, idx) => idx).sort((x, y) => margJ[y] - margJ[x]).slice(0, Math.min(qj, 8)).sort((x, y) => x - y);
+    return { visIdxI: topI, visIdxJ: topJ };
+  }, [detail, qi, qj]);
+  const visI = visIdxI.length;
+  const visJ = visIdxJ.length;
+
   if (loading) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-panel p-12 text-center text-xs font-mono text-cyan-300">
@@ -102,9 +117,6 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
     );
   }
 
-  // Cap visual grid at 8x8 most populated residues so complex stays crisp
-  const visI = Math.min(qi, 8);
-  const visJ = Math.min(qj, 8);
   const svgW = 540;
   const svgH = 440;
   const padX = 72;
@@ -207,7 +219,7 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
             </defs>
 
             {/* Column labels (Site j) */}
-            {detail.labels_j.slice(0, visJ).map((lbl, c) => (
+            {visIdxJ.map((stateC, c) => (
               <text
                 key={`j-${c}`}
                 x={nodeCoord(0, c).x}
@@ -215,12 +227,12 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                 textAnchor="middle"
                 className="fill-slate-400 text-[11px] font-mono"
               >
-                S{detail.site_j}:{lbl}
+                S{detail.site_j}:{detail.labels_j[stateC]}
               </text>
             ))}
 
             {/* Row labels (Site i) */}
-            {detail.labels_i.slice(0, visI).map((lbl, a) => (
+            {visIdxI.map((stateA, a) => (
               <text
                 key={`i-${a}`}
                 x={28}
@@ -228,31 +240,30 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                 textAnchor="middle"
                 className="fill-slate-400 text-[11px] font-mono"
               >
-                S{detail.site_i}:{lbl}
+                S{detail.site_i}:{detail.labels_i[stateA]}
               </text>
             ))}
 
             {/* Directed Flux Edges */}
             {edges
-              .filter(
-                (e) => e.au < visI && e.av < visI && e.cu < visJ && e.cv < visJ
-              )
-              .map((edge) => {
+              .map((edge) => ({ edge, au: visIdxI.indexOf(edge.au), av: visIdxI.indexOf(edge.av), cu: visIdxJ.indexOf(edge.cu), cv: visIdxJ.indexOf(edge.cv) }))
+              .filter(({ au, av, cu, cv }) => au >= 0 && av >= 0 && cu >= 0 && cv >= 0)
+              .map(({ edge, au, av, cu, cv }) => {
                 const rawVal = activeVector[edge.eId] ?? 0;
                 const mag = Math.abs(rawVal) / maxVec;
                 if (mag < 0.05) return null;
 
                 const forward = rawVal >= 0;
                 const pStart = forward
-                  ? nodeCoord(edge.au, edge.cu)
-                  : nodeCoord(edge.av, edge.cv);
+                  ? nodeCoord(au, cu)
+                  : nodeCoord(av, cv);
                 const pEnd = forward
-                  ? nodeCoord(edge.av, edge.cv)
-                  : nodeCoord(edge.au, edge.cu);
+                  ? nodeCoord(av, cv)
+                  : nodeCoord(au, cu);
 
                 // Curve non-nearest-neighbor Hamming-1 hops slightly so they don't overlap grid lines
                 const hopDist =
-                  Math.abs(edge.au - edge.av) + Math.abs(edge.cu - edge.cv);
+                  Math.abs(au - av) + Math.abs(cu - cv);
                 const mx = (pStart.x + pEnd.x) / 2;
                 const my = (pStart.y + pEnd.y) / 2;
                 const dx = pEnd.x - pStart.x;
@@ -310,9 +321,9 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
               })}
 
             {/* Genotype Nodes colored by Phi_fitness and sized by stationary pi */}
-            {Array.from({ length: visI }).map((_, a) =>
-              Array.from({ length: visJ }).map((__, c) => {
-                const vIdx = a * qj + c;
+            {visIdxI.map((stateA, a) =>
+              visIdxJ.map((stateC, c) => {
+                const vIdx = stateA * qj + stateC;
                 const pos = nodeCoord(a, c);
                 const piVal = detail.stationary_pi[vIdx] ?? 0;
                 const phiNorm = ((detail.Phi_fitness[vIdx] ?? 0) - minPhi) / phiSpan;
@@ -336,8 +347,8 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                       textAnchor="middle"
                       className="fill-white text-[10px] font-mono font-semibold pointer-events-none"
                     >
-                      {detail.labels_i[a]}
-                      {detail.labels_j[c]}
+                      {detail.labels_i[stateA]}
+                      {detail.labels_j[stateC]}
                     </text>
                   </g>
                 );
