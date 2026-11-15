@@ -9,8 +9,9 @@ from typing import Any
 from fastapi import WebSocket
 import numpy as np
 
-from fluxtomo.bio.baselines import run_equilibrium_potts_baseline
+from fluxtomo.bio.baselines import run_equilibrium_potts_baseline, run_external_baselines
 from fluxtomo.bio.external_tools import prepare_msa_and_tree
+from fluxtomo.bio.stability_ddg import evaluate_structure_folding_stability
 from fluxtomo.bio.storage_hdf5 import export_run_tsv, save_run_hdf5
 from fluxtomo.bio.structure_3d import map_profiles_to_structure
 from fluxtomo.config import PipelineConfig, ServerConfig
@@ -19,8 +20,6 @@ from fluxtomo.server.database import JobDatabase
 
 
 class TelemetryHub:
-    """Thread-safe WebSocket fan-out hub pushing live Rao-Teh/EM telemetry per job_id."""
-
     def __init__(self) -> None:
         self._connections: dict[str, set[WebSocket]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -120,7 +119,8 @@ class JobWorkerPool:
                 config=config,
                 srv_cfg=self.srv_cfg,
             )
-            (work_dir / "resolved_tree.nwk").write_text(parsed.newick_str + "\n", encoding="utf-8")
+            resolved_tree_path = work_dir / "resolved_tree.nwk"
+            resolved_tree_path.write_text(parsed.newick_str + "\n", encoding="utf-8")
 
             res = run_fluxtomo_pipeline(
                 tree=parsed.tree,
@@ -134,15 +134,40 @@ class JobWorkerPool:
             export_run_tsv(res, work_dir)
 
             potts_json_path: Path | None = None
-            if run_potts_baseline and parsed.msa_aa20.shape[1] >= 2:
-                apc_mat, _ = run_equilibrium_potts_baseline(
-                    parsed.msa_aa20, res.alphabets, res.pairs
-                )
+            if (run_potts_baseline or config.run_external_baselines) and parsed.msa_aa20.shape[1] >= 2:
+                if config.run_external_baselines:
+                    b_comp = run_external_baselines(
+                        fasta_path=fasta_path,
+                        tree_path=resolved_tree_path,
+                        msa_aa20=parsed.msa_aa20,
+                        alphabets=res.alphabets,
+                        pairs=res.pairs,
+                        work_dir=work_dir / "baselines",
+                        srv_cfg=self.srv_cfg,
+                    )
+                    base_payload = {
+                        "potts_apc_matrix": b_comp.potts_apc_matrix.tolist(),
+                        "mi_apc_matrix": b_comp.mi_apc_matrix.tolist(),
+                        "hyphy_fel_pvals": (
+                            b_comp.hyphy_fel_pvals.tolist()
+                            if b_comp.hyphy_fel_pvals is not None
+                            else None
+                        ),
+                        "hyphy_meme_pvals": (
+                            b_comp.hyphy_meme_pvals.tolist()
+                            if b_comp.hyphy_meme_pvals is not None
+                            else None
+                        ),
+                        "iqtree_nonrev_ll": b_comp.iqtree_nonrev_ll,
+                    }
+                else:
+                    apc_mat, _ = run_equilibrium_potts_baseline(
+                        parsed.msa_aa20, res.alphabets, res.pairs
+                    )
+                    base_payload = {"potts_apc_matrix": apc_mat.tolist()}
+
                 potts_json_path = work_dir / "potts_baseline.json"
-                potts_json_path.write_text(
-                    json.dumps({"potts_apc_matrix": apc_mat.tolist()}),
-                    encoding="utf-8",
-                )
+                potts_json_path.write_text(json.dumps(base_payload), encoding="utf-8")
 
             structure_json_path: Path | None = None
             if pdb_path is not None and pdb_path.exists():
@@ -161,6 +186,13 @@ class JobWorkerPool:
                     out_dir=work_dir / "structure_3d",
                     chain_id=chain_id,
                 )
+                stab_rep = evaluate_structure_folding_stability(
+                    structure_path=pdb_path,
+                    alphabets=res.alphabets,
+                    site_profiles=res.site_profiles,
+                    chain_id=chain_id,
+                    run_openmm=config.openmm_relax_structure,
+                )
                 structure_json_path = work_dir / "structure_payload.json"
                 structure_json_path.write_text(
                     json.dumps(
@@ -173,6 +205,11 @@ class JobWorkerPool:
                             },
                             "site_c4_epr": res.site_profiles["site_c4_epr"].tolist(),
                             "site_folding_energy": res.site_profiles["site_folding_energy"].tolist(),
+                            "site_mean_ddg": stab_rep.site_mean_ddg.tolist(),
+                            "site_burial_contacts": stab_rep.site_burial_contacts.tolist(),
+                            "stability_spearman_rho": stab_rep.spearman_phi_vs_ddg,
+                            "stability_spearman_pval": stab_rep.spearman_pvalue,
+                            "openmm_native_energy_kj": stab_rep.openmm_native_energy_kj,
                         }
                     ),
                     encoding="utf-8",

@@ -23,6 +23,8 @@ class JobCreateParams(BaseModel):
     transition_transversion_ratio: float = Field(default=3.5, gt=0.1, le=50.0)
     apobec_ct_bias: float = Field(default=2.0, gt=0.1, le=50.0)
     run_potts_baseline: bool = True
+    run_external_baselines: bool = False
+    openmm_relax_structure: bool = False
     chain_id: str | None = None
 
 
@@ -117,6 +119,10 @@ class RunResultsOut(BaseModel):
     site_profiles: dict[str, list[float]]
     direct_score_matrix: list[list[float]] | None
     potts_apc_matrix: list[list[float]] | None
+    mi_apc_matrix: list[list[float]] | None = None
+    hyphy_fel_pvals: list[float] | None = None
+    hyphy_meme_pvals: list[float] | None = None
+    iqtree_nonrev_ll: float | None = None
     newick_str: str | None
     pair_summary: list[PairSummaryOut]
 
@@ -128,6 +134,11 @@ class StructurePayloadOut(BaseModel):
     res_coords_ca: dict[str, list[float]]
     site_c4_epr: list[float]
     site_folding_energy: list[float]
+    site_mean_ddg: list[float] | None = None
+    site_burial_contacts: list[float] | None = None
+    stability_spearman_rho: float | None = None
+    stability_spearman_pval: float | None = None
+    openmm_native_energy_kj: float | None = None
 
 
 class BenchmarkReportOut(BaseModel):
@@ -144,4 +155,7 @@ class BenchmarkReportOut(BaseModel):
     chain_indirect_suppression_ratio: float
     folding_potential_spearman: float
     shuffled_null_mean_c4_epr: float
+    chronological_fluxtomo_auroc: float
+    chronological_potts_auroc: float
+    dms_phi_spearman: float
     all_checks_passed: bool

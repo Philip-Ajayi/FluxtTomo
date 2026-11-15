@@ -135,6 +135,7 @@ def create_app(
             em_rounds=3,
             rao_teh_samples_per_round=8,
             bootstrap_reps=30,
+            run_external_baselines=True,
             n_workers=cfg.workers,
         )
         row = db.create_job(
@@ -209,6 +210,8 @@ def create_app(
             bootstrap_reps=params.bootstrap_reps,
             transition_transversion_ratio=params.transition_transversion_ratio,
             apobec_ct_bias=params.apobec_ct_bias,
+            run_external_baselines=params.run_external_baselines,
+            openmm_relax_structure=params.openmm_relax_structure,
             n_workers=cfg.workers,
         )
         row = db.create_job(
@@ -267,10 +270,17 @@ def create_app(
         h5_data = load_run_hdf5(Path(row.h5_path))
 
         potts_mat = None
+        mi_mat = None
+        fel_p = None
+        meme_p = None
+        nonrev_ll = None
         if row.potts_json_path and Path(row.potts_json_path).exists():
-            potts_mat = json.loads(Path(row.potts_json_path).read_text(encoding="utf-8")).get(
-                "potts_apc_matrix"
-            )
+            b_data = json.loads(Path(row.potts_json_path).read_text(encoding="utf-8"))
+            potts_mat = b_data.get("potts_apc_matrix")
+            mi_mat = b_data.get("mi_apc_matrix")
+            fel_p = b_data.get("hyphy_fel_pvals")
+            meme_p = b_data.get("hyphy_meme_pvals")
+            nonrev_ll = b_data.get("iqtree_nonrev_ll")
 
         nwk_path = Path(row.work_dir) / "resolved_tree.nwk"
         nwk_str = nwk_path.read_text(encoding="utf-8").strip() if nwk_path.exists() else None
@@ -282,6 +292,10 @@ def create_app(
             site_profiles=h5_data["site_profiles"],
             direct_score_matrix=h5_data["direct_score_matrix"],
             potts_apc_matrix=potts_mat,
+            mi_apc_matrix=mi_mat,
+            hyphy_fel_pvals=fel_p,
+            hyphy_meme_pvals=meme_p,
+            iqtree_nonrev_ll=nonrev_ll,
             newick_str=nwk_str,
             pair_summary=h5_data["pair_summary"],
         )
@@ -352,7 +366,6 @@ def create_app(
         except WebSocketDisconnect:
             hub.unsubscribe(job_id, websocket)
 
-    # Serve compiled React SPA in single-container production deployment
     dist_path = (
         frontend_dist_dir
         or cfg.frontend_dist

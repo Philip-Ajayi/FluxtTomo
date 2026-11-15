@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import spearmanr
 
+from fluxtomo.benchmarks.chronological_escape import evaluate_chronological_gillespie_benchmark
+from fluxtomo.benchmarks.dms_proteingym import evaluate_synthetic_dms_benchmark
 from fluxtomo.benchmarks.gillespie_sim import (
     make_apobec3_control_landscape,
     make_equilibrium_landscape,
@@ -32,6 +34,9 @@ class ValidationReport:
     chain_indirect_suppression_ratio: float
     folding_potential_spearman: float
     shuffled_null_mean_c4_epr: float
+    chronological_fluxtomo_auroc: float
+    chronological_potts_auroc: float
+    dms_phi_spearman: float
     all_checks_passed: bool
 
 
@@ -47,15 +52,6 @@ def _compute_auroc(scores: np.ndarray, labels: np.ndarray) -> float:
 
 
 def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationReport:
-    """
-    Run computational validation & calibrated negative controls end-to-end:
-      1. Pure Equilibrium Potts control -> proves schnakenberg_C4_G ~ 0 and -E_folding tracks true -h
-      2. APOBEC3 Non-Epistatic Hypermutation control -> proves single-site cycling stays isolated
-         in schnakenberg_single_G while schnakenberg_C4_G stays near zero
-      3. Active Red-Queen C4 + Transitive 0-1-2 Chain -> proves exact C4 cycle recovery,
-         superiority over equilibrium Potts (EVmutation), and PLM suppression of indirect (0,2)
-      4. Column-shuffled negative control -> verifies null baseline collapses
-    """
     cfg = PipelineConfig(
         mode="protein_aa",
         max_active_states=6,
@@ -69,7 +65,6 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         seed=seed,
     )
 
-    # 1. Equilibrium Potts negative control
     land_eq = make_equilibrium_landscape(L=8, q=4, seed=seed)
     sim_eq = simulate_tree_gillespie(land_eq, n_tips=n_tips, mean_height=2.2, seed=seed)
     res_eq = run_fluxtomo_pipeline(sim_eq.tree, sim_eq.msa_aa20, cfg)
@@ -77,13 +72,11 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     eq_mean_c4 = float(np.mean(eq_c4)) if eq_c4.size else 0.0
     eq_max_c4 = float(np.max(eq_c4)) if eq_c4.size else 0.0
 
-    # Check fitness potential correlation with true -h marginal
     true_fit = -land_eq.h.mean(axis=1)
     est_fit = res_eq.site_profiles["site_fitness_potential"]
     rho, _ = spearmanr(true_fit, est_fit)
     fold_spearman = float(rho) if np.isfinite(rho) else 0.0
 
-    # 2. APOBEC3 hypermutation negative control
     land_apo = make_apobec3_control_landscape(L=8, q=4, seed=seed + 1)
     sim_apo = simulate_tree_gillespie(land_apo, n_tips=n_tips, mean_height=2.2, seed=seed + 1)
     res_apo = run_fluxtomo_pipeline(sim_apo.tree, sim_apo.msa_aa20, cfg)
@@ -93,7 +86,6 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     apo_mean_single = float(np.mean(apo_single)) if apo_single.size else 0.0
     apo_fp_ratio = apo_mean_c4 / max(apo_mean_single, 1e-6)
 
-    # 3. Red-Queen C4 + Transitive 0-1-2 Chain + Equilibrium Potts comparison
     land_rq = make_red_queen_chain_landscape(L=10, q=4, seed=seed + 2)
     sim_rq = simulate_tree_gillespie(land_rq, n_tips=n_tips, mean_height=2.4, seed=seed + 2)
     res_rq = run_fluxtomo_pipeline(sim_rq.tree, sim_rq.msa_aa20, cfg)
@@ -127,17 +119,19 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     top_k_pairs = {(r.site_i, r.site_j) for r in res_rq.pair_records[:k_top]}
     recall_k = len(top_k_pairs & planted) / float(max(len(planted), 1))
 
-    # Compare against equilibrium Potts baseline (blind to directional symmetric cycles)
     _, potts_scores = run_equilibrium_potts_baseline(
         sim_rq.msa_aa20, res_rq.alphabets, res_rq.pairs
     )
     potts_auroc = _compute_auroc(potts_scores, labels_arr)
 
-    # 4. Column-shuffled negative control
     msa_shuf = shuffle_alignment_columns_preserving_tree(sim_rq.msa_aa20, seed=seed + 99)
     res_shuf = run_fluxtomo_pipeline(sim_rq.tree, msa_shuf, cfg)
     shuf_c4 = np.array([r.hodge.schnakenberg_C4_G for r in res_shuf.pair_records])
     shuf_mean = float(np.mean(shuf_c4)) if shuf_c4.size else 0.0
+
+    # Chronological early -> late forecast + DMS ProteinGym calibration
+    chrono_res = evaluate_chronological_gillespie_benchmark(n_tips=n_tips, seed=seed + 5)
+    dms_res = evaluate_synthetic_dms_benchmark(n_tips=n_tips, seed=seed + 9)
 
     planted_mean = float(np.mean(planted_vals)) if planted_vals else 0.0
     bg_mean = float(np.mean(bg_vals)) if bg_vals else 0.0
@@ -148,6 +142,7 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         and rq_auroc >= 0.85
         and apo_mean_single > 2.0 * max(apo_mean_c4, 1e-5)
         and planted_mean > 2.0 * max(eq_mean_c4, 1e-5)
+        and dms_res.spearman_phi_vs_dms >= 0.35
     )
 
     return ValidationReport(
@@ -164,5 +159,8 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         chain_indirect_suppression_ratio=chain_ratio,
         folding_potential_spearman=fold_spearman,
         shuffled_null_mean_c4_epr=shuf_mean,
+        chronological_fluxtomo_auroc=chrono_res.fluxtomo_auroc,
+        chronological_potts_auroc=chrono_res.potts_auroc,
+        dms_phi_spearman=dms_res.spearman_phi_vs_dms,
         all_checks_passed=passed,
     )
