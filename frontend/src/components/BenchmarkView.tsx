@@ -28,10 +28,10 @@ export const BenchmarkView: React.FC = () => {
         <div>
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            Planted-Truth Gillespie Validation & Negative Controls
+            Planted-Truth Gillespie, Chronological Escape, DMS & Negative Controls
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Executes live continuous-time Gillespie tree simulations across Equilibrium Potts, APOBEC3 hypermutation, Red-Queen C4 + 0-1-2 chains, and column-shuffled nulls.
+            Executes live continuous-time Gillespie tree simulations across Equilibrium Potts, APOBEC3 hypermutation, Red-Queen C4 + 0-1-2 chains, chronological t≤t₀ splits, ProteinGym DMS, and column-shuffled nulls.
           </p>
         </div>
 
@@ -120,12 +120,46 @@ export const BenchmarkView: React.FC = () => {
             </div>
           </div>
 
-          <div className="md:col-span-2 xl:col-span-3 rounded-xl border border-slate-800 bg-obsidian/80 px-5 py-3 flex items-center justify-between text-xs font-mono">
+          <div className="rounded-xl border border-slate-800 bg-panel p-4">
+            <div className="text-[11px] font-mono uppercase text-slate-400">
+              Chronological Escape Split (t ≤ t₀ → t &gt; t₀)
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-mono font-bold text-amber-300">
+                {report.chronological_fluxtomo_auroc.toFixed(3)}
+              </span>
+              <span className="text-xs font-mono text-slate-400">
+                Potts Baseline: {report.chronological_potts_auroc.toFixed(3)}
+              </span>
+            </div>
+            <div className="mt-2 text-xs font-mono text-slate-400">
+              Early-subtree hazard forecasting of late emerging swaps
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-panel p-4">
+            <div className="text-[11px] font-mono uppercase text-slate-400">
+              DMS Mutant Fitness Calibration (Φ)
+            </div>
+            <div className="mt-2 flex items-baseline justify-between">
+              <span className="text-2xl font-mono font-bold text-emerald-300">
+                ρ = {report.dms_phi_spearman.toFixed(3)}
+              </span>
+              <span className="text-xs font-mono text-slate-400">
+                1- &amp; 2-site variants
+              </span>
+            </div>
+            <div className="mt-2 text-xs font-mono text-slate-400">
+              Conservative folding potential Φ vs mutant DMS fitness
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-obsidian/80 p-4 flex flex-col justify-between text-xs font-mono">
             <span className="text-slate-300">
-              Overall Verification Verdict (Plant Recovery, Zero APOBEC3 Leakage, Equilibrium Null):
+              Overall Verification Verdict:
             </span>
             <span
-              className={`px-3 py-1 rounded-full font-semibold ${
+              className={`mt-3 text-center px-3 py-1.5 rounded-full font-semibold ${
                 report.all_checks_passed
                   ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                   : "bg-rose-500/20 text-rose-300 border border-rose-500/40"

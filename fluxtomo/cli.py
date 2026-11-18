@@ -224,8 +224,11 @@ def benchmark_dms_command(
     offset: int = typer.Option(-1, "--offset", help="Index offset from DMS numbering to 0-based MSA"),
 ) -> None:
     """Calibrate FluxTomo Phi_fitness against a ProteinGym / Bloom Lab DMS CSV."""
+    import tempfile
+
     cfg = PipelineConfig(mode="protein_aa", max_active_states=20, bootstrap_reps=0)
-    parsed = prepare_msa_and_tree(fasta, tree, Path("./fluxtomo_dms_prep"), cfg)
+    with tempfile.TemporaryDirectory() as tmp_d:
+        parsed = prepare_msa_and_tree(fasta, tree, Path(tmp_d), cfg)
     run_res = run_fluxtomo_pipeline(parsed.tree, parsed.msa_aa20, cfg)
     cal = evaluate_proteingym_csv(
         run_res,

@@ -77,6 +77,10 @@ export interface RunResults {
   site_profiles: Record<string, number[]>;
   direct_score_matrix: number[][] | null;
   potts_apc_matrix: number[][] | null;
+  mi_apc_matrix: number[][] | null;
+  hyphy_fel_pvals: number[] | null;
+  hyphy_meme_pvals: number[] | null;
+  iqtree_nonrev_ll: number | null;
   newick_str: string | null;
   pair_summary: PairSummary[];
 }
@@ -110,6 +114,11 @@ export interface StructurePayload {
   res_coords_ca: Record<string, number[]>;
   site_c4_epr: number[];
   site_folding_energy: number[];
+  site_mean_ddg: number[] | null;
+  site_burial_contacts: number[] | null;
+  stability_spearman_rho: number | null;
+  stability_spearman_pval: number | null;
+  openmm_native_energy_kj: number | null;
 }
 
 export interface BenchmarkReport {
@@ -126,6 +135,9 @@ export interface BenchmarkReport {
   chain_indirect_suppression_ratio: number;
   folding_potential_spearman: number;
   shuffled_null_mean_c4_epr: number;
+  chronological_fluxtomo_auroc: number;
+  chronological_potts_auroc: number;
+  dms_phi_spearman: number;
   all_checks_passed: boolean;
 }
 
@@ -150,5 +162,7 @@ export interface JobCreateForm {
   transition_transversion_ratio: number;
   apobec_ct_bias: number;
   run_potts_baseline: boolean;
+  run_external_baselines: boolean;
+  openmm_relax_structure: boolean;
   chain_id?: string;
 }

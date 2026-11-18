@@ -35,6 +35,8 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
   const [apobecBias, setApobecBias] = useState(2.0);
   const [usePlm, setUsePlm] = useState(true);
   const [runPotts, setRunPotts] = useState(true);
+  const [runExternal, setRunExternal] = useState(false);
+  const [runOpenMM, setRunOpenMM] = useState(false);
   const [chainId, setChainId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +50,9 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
     }
     const slice = await file.slice(0, 1200).text();
     const seqCountGuess = (slice.match(/^>/gm) || []).length;
-    setFastaPreview(`${file.name} (${(file.size / 1024).toFixed(1)} KB, >=${seqCountGuess} headers in preview)`);
+    setFastaPreview(
+      `${file.name} (${(file.size / 1024).toFixed(1)} KB, >=${seqCountGuess} headers in preview)`
+    );
     if (title === "Viral Spike Epistatic Scan") {
       setTitle(file.name.replace(/\.(fasta|fa|fna|faa|aln)$/i, ""));
     }
@@ -77,6 +81,8 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
           transition_transversion_ratio: kappa,
           apobec_ct_bias: apobecBias,
           run_potts_baseline: runPotts,
+          run_external_baselines: runExternal,
+          openmm_relax_structure: runOpenMM,
           chain_id: chainId.trim() ? chainId.trim() : undefined,
         },
         treeFile,
@@ -157,7 +163,6 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                 </div>
               </div>
 
-              {/* File Drop Zones */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <label className="cursor-pointer rounded-xl border border-dashed border-cyan-500/40 bg-obsidian/70 hover:bg-surface/60 p-3 flex flex-col gap-1 transition">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
@@ -165,7 +170,7 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                     FASTA (Required)
                   </div>
                   <span className="text-[11px] font-mono text-slate-400 truncate">
-                    {fastaPreview || "AA or coding DNA .fasta"}
+                    {fastaPreview || "AA or in-frame coding DNA .fasta"}
                   </span>
                   <input
                     type="file"
@@ -181,7 +186,7 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                     Newick Tree (Optional)
                   </div>
                   <span className="text-[11px] font-mono text-slate-400 truncate">
-                    {treeFile ? treeFile.name : "Auto IQ-TREE2 / NJ fallback"}
+                    {treeFile ? treeFile.name : "Auto IQ-TREE2 / TreeTime / NJ"}
                   </span>
                   <input
                     type="file"
@@ -197,7 +202,7 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                     PDB / mmCIF (Optional)
                   </div>
                   <span className="text-[11px] font-mono text-slate-400 truncate">
-                    {pdbFile ? pdbFile.name : "Maps Φ & C4 EPR in 3D"}
+                    {pdbFile ? pdbFile.name : "Maps Φ, C4 EPR & MJ96 ΔΔG"}
                   </span>
                   <input
                     type="file"
@@ -208,7 +213,6 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                 </label>
               </div>
 
-              {/* Physics & Sampling Parameters */}
               <div className="rounded-xl bg-obsidian/60 border border-slate-800 p-4 grid grid-cols-2 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-[11px] font-mono text-slate-400 mb-1">
@@ -324,7 +328,7 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-6 text-xs text-slate-300">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -332,7 +336,7 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                     onChange={(e) => setUsePlm(e.target.checked)}
                     className="rounded border-slate-600 bg-obsidian text-cyan-400"
                   />
-                  Global Kinetic PLM (suppress transitive 1-2-3 chains)
+                  Global Kinetic PLM (suppress chains)
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -341,7 +345,25 @@ export const RunWizardModal: React.FC<RunWizardModalProps> = ({
                     onChange={(e) => setRunPotts(e.target.checked)}
                     className="rounded border-slate-600 bg-obsidian text-cyan-400"
                   />
-                  Compute Equilibrium Potts Baseline
+                  Equilibrium Potts Baseline
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={runExternal}
+                    onChange={(e) => setRunExternal(e.target.checked)}
+                    className="rounded border border-slate-600 bg-obsidian text-cyan-400"
+                  />
+                  Undirected MI + HyPhy + IQ-TREE2 NONREV
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={runOpenMM}
+                    onChange={(e) => setRunOpenMM(e.target.checked)}
+                    className="rounded border border-slate-600 bg-obsidian text-cyan-400"
+                  />
+                  OpenMM AMBER14 CPU Energy (if installed)
                 </label>
               </div>
 

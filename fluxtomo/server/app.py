@@ -135,7 +135,7 @@ def create_app(
             em_rounds=3,
             rao_teh_samples_per_round=8,
             bootstrap_reps=30,
-            run_external_baselines=True,
+            run_external_baselines=False,
             n_workers=cfg.workers,
         )
         row = db.create_job(

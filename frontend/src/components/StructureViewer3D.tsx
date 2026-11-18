@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as $3Dmol from "3dmol";
-import { Download, RotateCcw, Spin } from "lucide-react";
+import { Download, RotateCcw, RotateCw } from "lucide-react";
 import { apiClient } from "../api/client";
 import type { PairSummary, StructurePayload } from "../types/fluxtomo";
 
@@ -16,7 +16,6 @@ type ColorField = "c4_epr" | "folding_energy";
 function toHexColor(t: number, mode: ColorField): string {
   const x = Math.max(0, Math.min(1, t));
   if (mode === "c4_epr") {
-    // Deep slate-blue -> silver -> amber -> crimson
     const r = Math.round(35 + x * 215);
     const g = Math.round(65 + (x < 0.5 ? x * 210 : (1 - x) * 210));
     const b = Math.round(180 * (1 - x) + 38);
@@ -24,7 +23,6 @@ function toHexColor(t: number, mode: ColorField): string {
       .toString(16)
       .padStart(2, "0")}`;
   }
-  // Folding energy: cyan (stable low E) -> slate -> violet (destabilized high E)
   const r = Math.round(34 + x * 145);
   const g = Math.round(211 * (1 - x) + 65 * x);
   const b = Math.round(238 * (1 - x) + 245 * x);
@@ -78,9 +76,7 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
       );
     });
 
-    // Draw top C4 epistatic bridges in 3D space
-    const pairsToDraw = topPairs.slice(0, 8);
-    pairsToDraw.forEach((pair) => {
+    topPairs.slice(0, 8).forEach((pair) => {
       const r1 = structure.msa_to_resnum[String(pair.site_i)];
       const r2 = structure.msa_to_resnum[String(pair.site_j)];
       if (r1 === undefined || r2 === undefined) return;
@@ -153,6 +149,16 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {structure.stability_spearman_rho !== null && (
+            <span className="px-2.5 py-1 rounded bg-cyan-500/10 border border-cyan-500/30 text-[11px] font-mono text-cyan-200">
+              MJ96 ΔΔG ρ={structure.stability_spearman_rho.toFixed(3)}
+            </span>
+          )}
+          {structure.openmm_native_energy_kj !== null && (
+            <span className="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-200">
+              OpenMM={structure.openmm_native_energy_kj.toFixed(0)} kJ/mol
+            </span>
+          )}
           <button
             onClick={() => setColorField("c4_epr")}
             className={`px-2.5 py-1 rounded text-[11px] font-mono border transition ${
@@ -181,7 +187,7 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
                 : "bg-obsidian border-slate-700 text-slate-300"
             }`}
           >
-            <Spin className="w-3.5 h-3.5" />
+            <RotateCw className="w-3.5 h-3.5" />
             Spin
           </button>
           <button

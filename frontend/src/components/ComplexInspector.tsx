@@ -20,11 +20,6 @@ interface EdgeCoord {
   cv: number;
 }
 
-/**
- * Reconstruct exact edge list matching fluxtomo/core/complex_topology.py ordering:
- *   1) site i transitions ordered (c, a, b) with a < b
- *   2) site j transitions ordered (a, c, d) with c < d
- */
 function buildEdgeIndexMap(qi: number, qj: number): EdgeCoord[] {
   const edges: EdgeCoord[] = [];
   for (let c = 0; c < qj; c++) {
@@ -63,6 +58,41 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
     return buildEdgeIndexMap(qi, qj);
   }, [detail, qi, qj]);
 
+  // Select up to 8 most populated states per site by marginal stationary_pi
+  const { visIdxI, visIdxJ, posMapI, posMapJ } = useMemo(() => {
+    if (!detail) {
+      return {
+        visIdxI: [] as number[],
+        visIdxJ: [] as number[],
+        posMapI: new Map<number, number>(),
+        posMapJ: new Map<number, number>(),
+      };
+    }
+    const margI = new Array<number>(qi).fill(0);
+    const margJ = new Array<number>(qj).fill(0);
+    for (let a = 0; a < qi; a++) {
+      for (let c = 0; c < qj; c++) {
+        const p = detail.stationary_pi[a * qj + c] ?? 0;
+        margI[a] += p;
+        margJ[c] += p;
+      }
+    }
+    const topI = Array.from({ length: qi }, (_, idx) => idx)
+      .sort((x, y) => margI[y] - margI[x])
+      .slice(0, Math.min(qi, 8))
+      .sort((x, y) => x - y);
+    const topJ = Array.from({ length: qj }, (_, idx) => idx)
+      .sort((x, y) => margJ[y] - margJ[x])
+      .slice(0, Math.min(qj, 8))
+      .sort((x, y) => x - y);
+
+    const mapI = new Map<number, number>();
+    topI.forEach((origIdx, visPos) => mapI.set(origIdx, visPos));
+    const mapJ = new Map<number, number>();
+    topJ.forEach((origIdx, visPos) => mapJ.set(origIdx, visPos));
+    return { visIdxI: topI, visIdxJ: topJ, posMapI: mapI, posMapJ: mapJ };
+  }, [detail, qi, qj]);
+
   const c4Squares = useMemo(() => {
     if (!detail) return [];
     const list: Array<{ a: number; b: number; c: number; d: number; curl: number }> = [];
@@ -86,21 +116,6 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
     return list.sort((x, y) => Math.abs(y.curl) - Math.abs(x.curl));
   }, [detail, qi, qj]);
 
-  const { visIdxI, visIdxJ } = useMemo(() => {
-    if (!detail) return { visIdxI: [] as number[], visIdxJ: [] as number[] };
-    const margI = new Array<number>(qi).fill(0);
-    const margJ = new Array<number>(qj).fill(0);
-    for (let a = 0; a < qi; a++) for (let c = 0; c < qj; c++) {
-      const p = detail.stationary_pi[a * qj + c] ?? 0;
-      margI[a] += p; margJ[c] += p;
-    }
-    const topI = Array.from({ length: qi }, (_, idx) => idx).sort((x, y) => margI[y] - margI[x]).slice(0, Math.min(qi, 8)).sort((x, y) => x - y);
-    const topJ = Array.from({ length: qj }, (_, idx) => idx).sort((x, y) => margJ[y] - margJ[x]).slice(0, Math.min(qj, 8)).sort((x, y) => x - y);
-    return { visIdxI: topI, visIdxJ: topJ };
-  }, [detail, qi, qj]);
-  const visI = visIdxI.length;
-  const visJ = visIdxJ.length;
-
   if (loading) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-panel p-12 text-center text-xs font-mono text-cyan-300">
@@ -117,6 +132,8 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
     );
   }
 
+  const visI = visIdxI.length;
+  const visJ = visIdxJ.length;
   const svgW = 540;
   const svgH = 440;
   const padX = 72;
@@ -124,9 +141,9 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
   const stepX = (svgW - 2 * padX) / Math.max(visJ - 1, 1);
   const stepY = (svgH - 2 * padY) / Math.max(visI - 1, 1);
 
-  const nodeCoord = (a: number, c: number) => ({
-    x: padX + c * stepX,
-    y: padY + a * stepY,
+  const gridCoord = (rowPos: number, colPos: number) => ({
+    x: padX + colPos * stepX,
+    y: padY + rowPos * stepY,
   });
 
   const activeVector =
@@ -145,14 +162,22 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
   const phiSpan = Math.max(maxPhi - minPhi, 1e-6);
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-      {/* State Complex SVG with Animated Probability Currents */}
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="grid grid-cols-1 xl:grid-cols-12 gap-5"
+    >
       <div className="xl:col-span-7 rounded-2xl border border-slate-800 bg-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-orange-400" />
             <h2 className="text-sm font-semibold text-white">
               State Complex K_{qi} ◻ K_{qj} — Sites ({detail.site_i}, {detail.site_j})
+              {(qi > 8 || qj > 8) && (
+                <span className="ml-2 text-[11px] font-mono text-cyan-400">
+                  (top {visI}×{visJ} by π)
+                </span>
+              )}
             </h2>
           </div>
 
@@ -218,52 +243,53 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
               </marker>
             </defs>
 
-            {/* Column labels (Site j) */}
-            {visIdxJ.map((stateC, c) => (
+            {visIdxJ.map((origC, colPos) => (
               <text
-                key={`j-${c}`}
-                x={nodeCoord(0, c).x}
+                key={`j-${origC}`}
+                x={gridCoord(0, colPos).x}
                 y={26}
                 textAnchor="middle"
                 className="fill-slate-400 text-[11px] font-mono"
               >
-                S{detail.site_j}:{detail.labels_j[stateC]}
+                S{detail.site_j}:{detail.labels_j[origC]}
               </text>
             ))}
 
-            {/* Row labels (Site i) */}
-            {visIdxI.map((stateA, a) => (
+            {visIdxI.map((origA, rowPos) => (
               <text
-                key={`i-${a}`}
+                key={`i-${origA}`}
                 x={28}
-                y={nodeCoord(a, 0).y + 4}
+                y={gridCoord(rowPos, 0).y + 4}
                 textAnchor="middle"
                 className="fill-slate-400 text-[11px] font-mono"
               >
-                S{detail.site_i}:{detail.labels_i[stateA]}
+                S{detail.site_i}:{detail.labels_i[origA]}
               </text>
             ))}
 
-            {/* Directed Flux Edges */}
             {edges
-              .map((edge) => ({ edge, au: visIdxI.indexOf(edge.au), av: visIdxI.indexOf(edge.av), cu: visIdxJ.indexOf(edge.cu), cv: visIdxJ.indexOf(edge.cv) }))
-              .filter(({ au, av, cu, cv }) => au >= 0 && av >= 0 && cu >= 0 && cv >= 0)
-              .map(({ edge, au, av, cu, cv }) => {
+              .filter(
+                (e) =>
+                  posMapI.has(e.au) &&
+                  posMapI.has(e.av) &&
+                  posMapJ.has(e.cu) &&
+                  posMapJ.has(e.cv)
+              )
+              .map((edge) => {
                 const rawVal = activeVector[edge.eId] ?? 0;
                 const mag = Math.abs(rawVal) / maxVec;
                 if (mag < 0.05) return null;
 
-                const forward = rawVal >= 0;
-                const pStart = forward
-                  ? nodeCoord(au, cu)
-                  : nodeCoord(av, cv);
-                const pEnd = forward
-                  ? nodeCoord(av, cv)
-                  : nodeCoord(au, cu);
+                const rAu = posMapI.get(edge.au)!;
+                const cCu = posMapJ.get(edge.cu)!;
+                const rAv = posMapI.get(edge.av)!;
+                const cCv = posMapJ.get(edge.cv)!;
 
-                // Curve non-nearest-neighbor Hamming-1 hops slightly so they don't overlap grid lines
-                const hopDist =
-                  Math.abs(au - av) + Math.abs(cu - cv);
+                const forward = rawVal >= 0;
+                const pStart = forward ? gridCoord(rAu, cCu) : gridCoord(rAv, cCv);
+                const pEnd = forward ? gridCoord(rAv, cCv) : gridCoord(rAu, cCu);
+
+                const hopDist = Math.abs(rAu - rAv) + Math.abs(cCu - cCv);
                 const mx = (pStart.x + pEnd.x) / 2;
                 const my = (pStart.y + pEnd.y) / 2;
                 const dx = pEnd.x - pStart.x;
@@ -286,6 +312,7 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                     : layer === "h1"
                     ? "url(#flux-arrow-violet)"
                     : "url(#flux-arrow-cyan)";
+                const dur = Math.max(0.75, 2.2 - mag * 1.35).toFixed(2);
 
                 return (
                   <g
@@ -303,28 +330,22 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                       markerEnd={markerId}
                     />
                     {mag > 0.22 && (
-                      <motion.circle
-                        r={2.5 + mag * 1.5}
-                        fill="#fff"
-                        initial={{ offsetDistance: "0%" }}
-                        animate={{ offsetDistance: "100%" }}
-                        transition={{
-                          repeat: Infinity,
-                          duration: Math.max(0.7, 2.2 - mag * 1.4),
-                          ease: "linear",
-                        }}
-                        style={{ offsetPath: `path("${dPath}")` }}
-                      />
+                      <circle r={2.4 + mag * 1.4} fill="#ffffff" fillOpacity={0.92}>
+                        <animateMotion
+                          dur={`${dur}s`}
+                          repeatCount="indefinite"
+                          path={dPath}
+                        />
+                      </circle>
                     )}
                   </g>
                 );
               })}
 
-            {/* Genotype Nodes colored by Phi_fitness and sized by stationary pi */}
-            {visIdxI.map((stateA, a) =>
-              visIdxJ.map((stateC, c) => {
-                const vIdx = stateA * qj + stateC;
-                const pos = nodeCoord(a, c);
+            {visIdxI.map((origA, rowPos) =>
+              visIdxJ.map((origC, colPos) => {
+                const vIdx = origA * qj + origC;
+                const pos = gridCoord(rowPos, colPos);
                 const piVal = detail.stationary_pi[vIdx] ?? 0;
                 const phiNorm = ((detail.Phi_fitness[vIdx] ?? 0) - minPhi) / phiSpan;
                 const r = 10 + 11 * Math.sqrt(piVal / maxPi);
@@ -332,7 +353,7 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                   70 + phiNorm * 150
                 )}, ${Math.round(120 + phiNorm * 125)})`;
                 return (
-                  <g key={`${a}-${c}`}>
+                  <g key={`${origA}-${origC}`}>
                     <circle
                       cx={pos.x}
                       cy={pos.y}
@@ -347,8 +368,8 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
                       textAnchor="middle"
                       className="fill-white text-[10px] font-mono font-semibold pointer-events-none"
                     >
-                      {detail.labels_i[stateA]}
-                      {detail.labels_j[stateC]}
+                      {detail.labels_i[origA]}
+                      {detail.labels_j[origC]}
                     </text>
                   </g>
                 );
@@ -369,13 +390,12 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
             </span>
           ) : (
             <span className="text-slate-500">
-              Node radius ~ stationary π; fill ~ folding fitness Φ; flowing particles ~ probability current
+              Node radius ~ stationary π; fill ~ folding fitness Φ; particles ~ probability current
             </span>
           )}
         </div>
       </div>
 
-      {/* Right Column: Top C4 Epistatic 4-Cycles & Permissive/Compensatory Steps */}
       <div className="xl:col-span-5 space-y-5">
         <div className="rounded-2xl border border-slate-800 bg-panel p-5">
           <div className="flex items-center gap-2 mb-3">
@@ -445,6 +465,6 @@ export const ComplexInspector: React.FC<ComplexInspectorProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };
