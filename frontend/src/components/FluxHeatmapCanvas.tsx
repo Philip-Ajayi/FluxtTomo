@@ -6,6 +6,7 @@ type MatrixLayer =
   | "c4_epr"
   | "direct_plm"
   | "potts_baseline"
+  | "mi_baseline"
   | "flux_residual"
   | "valley";
 
@@ -100,6 +101,12 @@ export const FluxHeatmapCanvas: React.FC<FluxHeatmapCanvasProps> = ({
       for (let i = 0; i < L; i++) {
         for (let j = 0; j < L; j++) {
           mat[i][j] = results.potts_apc_matrix[i]?.[j] ?? 0;
+        }
+      }
+    } else if (layer === "mi_baseline" && results.mi_apc_matrix) {
+      for (let i = 0; i < L; i++) {
+        for (let j = 0; j < L; j++) {
+          mat[i][j] = results.mi_apc_matrix[i]?.[j] ?? 0;
         }
       }
     } else if (layer === "direct_plm" && !directOnly && results.direct_score_matrix) {
@@ -239,6 +246,7 @@ export const FluxHeatmapCanvas: React.FC<FluxHeatmapCanvasProps> = ({
               ["c4_epr", "C4 Epistatic EPR (G)"],
               ["direct_plm", "Direct Kinetic PLM"],
               ["potts_baseline", "Equilibrium Potts Baseline"],
+              ["mi_baseline", "Undirected MI Baseline"],
               ["flux_residual", "Non-Eq Residual (Flux − Potts)"],
               ["valley", "Valley Bottleneck"],
             ] as Array<[MatrixLayer, string]>

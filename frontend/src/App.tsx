@@ -261,6 +261,37 @@ export const App: React.FC = () => {
             </div>
           </div>
 
+          {(results.iqtree_nonrev_ll !== null ||
+            results.hyphy_fel_pvals !== null ||
+            results.hyphy_meme_pvals !== null) && (
+            <div className="rounded-xl border border-slate-800 bg-panel/70 px-4 py-2.5 flex flex-wrap gap-4 text-xs font-mono text-slate-300">
+              {results.iqtree_nonrev_ll !== null && (
+                <span>
+                  IQ-TREE2 NONREV/UNREST logL:{" "}
+                  <strong className="text-cyan-300">
+                    {results.iqtree_nonrev_ll.toFixed(2)}
+                  </strong>
+                </span>
+              )}
+              {results.hyphy_fel_pvals && (
+                <span>
+                  HyPhy FEL (p&lt;0.05):{" "}
+                  <strong className="text-violet-300">
+                    {results.hyphy_fel_pvals.filter((p) => p < 0.05).length} sites
+                  </strong>
+                </span>
+              )}
+              {results.hyphy_meme_pvals && (
+                <span>
+                  HyPhy MEME episodic (p&lt;0.05):{" "}
+                  <strong className="text-orange-300">
+                    {results.hyphy_meme_pvals.filter((p) => p < 0.05).length} sites
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
+
           {activeTab === "matrix" && (
             <FluxHeatmapCanvas
               results={results}

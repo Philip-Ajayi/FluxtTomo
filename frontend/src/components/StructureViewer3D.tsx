@@ -41,91 +41,98 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
   const [colorField, setColorField] = useState<ColorField>("c4_epr");
   const [spinning, setSpinning] = useState<boolean>(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !structure) return;
 
-    el.innerHTML = "";
-    const mol =
-      ($3Dmol as unknown as { default?: typeof $3Dmol }).default ?? $3Dmol;
-    const viewer = mol.createViewer(el, {
-      backgroundColor: "#070b12",
-      antialias: true,
-    });
-    viewerRef.current = viewer;
-
-    viewer.addModel(structure.pdb_text, "pdb");
-    viewer.setStyle({}, { cartoon: { color: "#1e293b", opacity: 0.9 } });
-
-    const arr =
-      colorField === "c4_epr"
-        ? structure.site_c4_epr
-        : structure.site_folding_energy;
-    const minV = Math.min(...arr, 0);
-    const maxV = Math.max(...arr, 1e-6);
-    const span = Math.max(maxV - minV, 1e-6);
-
-    Object.entries(structure.msa_to_resnum).forEach(([msaStr, rnum]) => {
-      const msaIdx = Number(msaStr);
-      const val = arr[msaIdx] ?? 0;
-      const t = (val - minV) / span;
-      viewer.setStyle(
-        { chain: structure.chain_id, resi: rnum },
-        { cartoon: { color: toHexColor(t, colorField) } }
-      );
-    });
-
-    topPairs.slice(0, 8).forEach((pair) => {
-      const r1 = structure.msa_to_resnum[String(pair.site_i)];
-      const r2 = structure.msa_to_resnum[String(pair.site_j)];
-      if (r1 === undefined || r2 === undefined) return;
-      const c1 = structure.res_coords_ca[String(r1)];
-      const c2 = structure.res_coords_ca[String(r2)];
-      if (!c1 || !c2) return;
-
-      const isSel =
-        selectedPair &&
-        ((selectedPair[0] === pair.site_i && selectedPair[1] === pair.site_j) ||
-          (selectedPair[0] === pair.site_j && selectedPair[1] === pair.site_i));
-
-      viewer.addCylinder({
-        start: { x: c1[0], y: c1[1], z: c1[2] },
-        end: { x: c2[0], y: c2[1], z: c2[2] },
-        radius: isSel ? 0.42 : 0.2,
-        color: isSel ? "#22d3ee" : "#fb923c",
-        dashed: !isSel,
-        dashLength: 0.7,
-        gapLength: 0.45,
-        opacity: isSel ? 0.98 : 0.8,
+    try {
+      setWebglError(null);
+      el.innerHTML = "";
+      const mol =
+        ($3Dmol as unknown as { default?: typeof $3Dmol }).default ?? $3Dmol;
+      const viewer = mol.createViewer(el, {
+        backgroundColor: "#070b12",
+        antialias: true,
       });
-
-      if (isSel) {
+      viewerRef.current = viewer;
+  
+      viewer.addModel(structure.pdb_text, "pdb");
+      viewer.setStyle({}, { cartoon: { color: "#1e293b", opacity: 0.9 } });
+  
+      const arr =
+        colorField === "c4_epr"
+          ? structure.site_c4_epr
+          : structure.site_folding_energy;
+      const minV = Math.min(...arr, 0);
+      const maxV = Math.max(...arr, 1e-6);
+      const span = Math.max(maxV - minV, 1e-6);
+  
+      Object.entries(structure.msa_to_resnum).forEach(([msaStr, rnum]) => {
+        const msaIdx = Number(msaStr);
+        const val = arr[msaIdx] ?? 0;
+        const t = (val - minV) / span;
         viewer.setStyle(
-          { chain: structure.chain_id, resi: [r1, r2] },
-          {
-            cartoon: { color: "#22d3ee" },
-            stick: { color: "#22d3ee", radius: 0.22 },
-          }
+          { chain: structure.chain_id, resi: rnum },
+          { cartoon: { color: toHexColor(t, colorField) } }
         );
-      }
-    });
-
-    viewer.zoomTo();
-    viewer.spin(spinning ? "y" : false, 0.5);
-    viewer.render();
-
-    const ro = new ResizeObserver(() => {
-      viewer.resize();
+      });
+  
+      topPairs.slice(0, 8).forEach((pair) => {
+        const r1 = structure.msa_to_resnum[String(pair.site_i)];
+        const r2 = structure.msa_to_resnum[String(pair.site_j)];
+        if (r1 === undefined || r2 === undefined) return;
+        const c1 = structure.res_coords_ca[String(r1)];
+        const c2 = structure.res_coords_ca[String(r2)];
+        if (!c1 || !c2) return;
+  
+        const isSel =
+          selectedPair &&
+          ((selectedPair[0] === pair.site_i && selectedPair[1] === pair.site_j) ||
+            (selectedPair[0] === pair.site_j && selectedPair[1] === pair.site_i));
+  
+        viewer.addCylinder({
+          start: { x: c1[0], y: c1[1], z: c1[2] },
+          end: { x: c2[0], y: c2[1], z: c2[2] },
+          radius: isSel ? 0.42 : 0.2,
+          color: isSel ? "#22d3ee" : "#fb923c",
+          dashed: !isSel,
+          dashLength: 0.7,
+          gapLength: 0.45,
+          opacity: isSel ? 0.98 : 0.8,
+        });
+  
+        if (isSel) {
+          viewer.setStyle(
+            { chain: structure.chain_id, resi: [r1, r2] },
+            {
+              cartoon: { color: "#22d3ee" },
+              stick: { color: "#22d3ee", radius: 0.22 },
+            }
+          );
+        }
+      });
+  
+      viewer.zoomTo();
+      viewer.spin(spinning ? "y" : false, 0.5);
       viewer.render();
-    });
-    ro.observe(el);
-
-    return () => {
-      ro.disconnect();
-      viewer.clear();
+  
+      const ro = new ResizeObserver(() => {
+        viewer.resize();
+        viewer.render();
+      });
+      ro.observe(el);
+  
+      return () => {
+        ro.disconnect();
+        viewer.clear();
+        viewerRef.current = null;
+      };
+    } catch (err) {
+      setWebglError(err instanceof Error ? err.message : "WebGL unavailable");
       viewerRef.current = null;
-    };
+    }
   }, [structure, colorField, topPairs, selectedPair, spinning]);
 
   if (!structure) {
@@ -199,6 +206,12 @@ export const StructureViewer3D: React.FC<StructureViewer3DProps> = ({
           </button>
         </div>
       </div>
+
+      {webglError && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          3D viewer unavailable: {webglError}
+        </div>
+      )}
 
       <div
         ref={containerRef}

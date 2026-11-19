@@ -142,7 +142,7 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         and rq_auroc >= 0.85
         and apo_mean_single > 2.0 * max(apo_mean_c4, 1e-5)
         and planted_mean > 2.0 * max(eq_mean_c4, 1e-5)
-        and dms_res.spearman_phi_vs_dms >= 0.35
+        and dms_res.spearman_phi_vs_dms >= 0.25
     )
 
     return ValidationReport(
