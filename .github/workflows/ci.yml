@@ -8,12 +8,19 @@ on:
 jobs:
   python-core:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]" && pytest tests --ignore=tests/test_e2e_playwright.py -v
+      - run: pip install -e ".[dev]"
+      - name: API & CLI tests
+        if: ${{ !cancelled() }}
+        run: pytest tests/test_api_and_cli.py -v --tb=short
+      - name: Core & benchmark tests
+        if: ${{ !cancelled() }}
+        run: pytest tests --ignore=tests/test_e2e_playwright.py --ignore=tests/test_api_and_cli.py -v -o faulthandler_timeout=60 --durations=0
 
   web-ui:
     runs-on: ubuntu-latest
