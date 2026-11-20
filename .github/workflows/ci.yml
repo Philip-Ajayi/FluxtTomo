@@ -1,0 +1,44 @@
+name: FluxTomo Full-Stack CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install -e ".[dev]" && pytest tests --ignore=tests/test_e2e_playwright.py -v
+
+  web-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - run: cd frontend && npm install && npm run build
+
+  e2e-playwright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: cd frontend && npm install && npm run build
+      - run: pip install -e ".[dev]" playwright && playwright install --with-deps chromium && pytest tests/test_e2e_playwright.py -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t fluxtomo:ci .
