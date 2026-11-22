@@ -132,9 +132,9 @@ def create_app(
         p_cfg = PipelineConfig(
             mode=info.mode,  # type: ignore[arg-type]
             max_active_states=8,
-            em_rounds=3,
-            rao_teh_samples_per_round=8,
-            bootstrap_reps=30,
+            em_rounds=2,
+            rao_teh_samples_per_round=6,
+            bootstrap_reps=12,
             run_external_baselines=False,
             n_workers=cfg.workers,
         )

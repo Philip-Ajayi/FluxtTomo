@@ -102,6 +102,7 @@ def fit_conductance_master_equation(
     reg_K: float = 0.015,
     exp_smooth_bound: float = 18.0,
     maxiter: int = 800,
+    init_fit: MasterEquationFit | None = None,
 ) -> MasterEquationFit:
     """Fit the globally convex conductance-parameterized Hamming-1 CTMC."""
     V, E, n_alpha = cpx.V, cpx.E, cpx.n_alpha
@@ -192,16 +193,26 @@ def fit_conductance_master_equation(
             [grad_s, grad_potential, grad_alpha, grad_epistatic]
         )
 
-    initial = np.zeros(dim, dtype=np.float64)
-    initial[:off_pot] = s0_prior
-    total_tau = float(np.sum(tau))
-    if total_tau > 0.0:
-        empirical_pi = (tau + 1e-3 * (total_tau / V)) / (
-            total_tau + 1e-3 * total_tau
-        )
-        initial_potential = -np.log(empirical_pi)
-        initial_potential -= float(np.mean(initial_potential))
-        initial[off_pot:off_alpha] = initial_potential
+    if init_fit is not None:
+        initial = np.concatenate(
+            [
+                init_fit.s_conductance,
+                init_fit.pot_energy,
+                init_fit.alpha_site,
+                init_fit.K_epistatic,
+            ]
+        ).astype(np.float64, copy=True)
+    else:
+        initial = np.zeros(dim, dtype=np.float64)
+        initial[:off_pot] = s0_prior
+        total_tau = float(np.sum(tau))
+        if total_tau > 0.0:
+            empirical_pi = (tau + 1e-3 * (total_tau / V)) / (
+                total_tau + 1e-3 * total_tau
+            )
+            initial_potential = -np.log(empirical_pi)
+            initial_potential -= float(np.mean(initial_potential))
+            initial[off_pot:off_alpha] = initial_potential
 
     result = minimize(
         objective_and_grad,

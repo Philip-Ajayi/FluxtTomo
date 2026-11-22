@@ -399,7 +399,8 @@ def run_fluxtomo_pipeline(
                     reg_J=config.reg_J,
                     reg_K=config.reg_K,
                     exp_smooth_bound=config.exp_smooth_bound,
-                    maxiter=200,
+                    maxiter=120,
+                    init_fit=rec.fit,
                 )
                 h_b = compute_hodge_tomography(
                     cpx=cpx,

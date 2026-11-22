@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numba as nb
 import numpy as np
 from scipy.optimize import minimize
+from scipy.sparse import csr_matrix
 
 from fluxtomo.core.alphabet import SiteAlphabet
 from fluxtomo.core.rao_teh_numba import BinaryTreeArrays, CoupledBranchPaths
@@ -268,14 +269,28 @@ def fit_global_kinetic_plm(
         sz_A = n_off * tot_nq
         dim = sz_h + sz_J + sz_A
 
-        # Prebuild per-state context slices for vectorized objective/gradient
         state_ctx_indices = [np.where(ctx_state == a)[0] for a in range(q)]
-        # Off-diagonal indices grouped by start state a: for state a, b != a indices are sequential!
-        a_off_slice = []
+
+        state_ctx_data = []
         pos = 0
         for a in range(q):
-            a_off_slice.append((pos, pos + q - 1, [b for b in range(q) if b != a]))
+            c_idx = state_ctx_indices[a]
+            p0, p1 = pos, pos + q - 1
+            b_list = [b for b in range(q) if b != a]
             pos += q - 1
+            if c_idx.size == 0:
+                continue
+            col_c = ctx_col_idx[c_idx]
+            m = c_idx.size
+            row_idx = np.repeat(np.arange(m, dtype=np.int32), n_neigh)
+            S_a = csr_matrix(
+                (np.ones(m * n_neigh, dtype=np.float64), (row_idx, col_c.ravel())),
+                shape=(m, tot_nq),
+            )
+            b_arr = np.array(b_list, dtype=np.int32)
+            dt_c = ctx_dt[c_idx]
+            jmp_c = ctx_jumps[c_idx][:, b_arr]
+            state_ctx_data.append((a, p0, p1, b_arr, S_a, dt_c, jmp_c))
 
         eps_huber = 0.02
 
@@ -284,7 +299,6 @@ def fit_global_kinetic_plm(
             J = theta[sz_h : sz_h + sz_J].reshape(q, tot_nq)
             A = theta[sz_h + sz_J :].reshape(n_off, tot_nq)
 
-            # Zero-sum centering over each neighbor's alphabet keeps J and A identifiable
             J_c = J.copy()
             A_c = A.copy()
             for k in range(n_neigh):
@@ -297,25 +311,10 @@ def fit_global_kinetic_plm(
             g_J = np.zeros((q, tot_nq), dtype=np.float64)
             g_A = np.zeros((n_off, tot_nq), dtype=np.float64)
 
-            for a in range(q):
-                c_idx = state_ctx_indices[a]
-                if c_idx.size == 0:
-                    continue
-                p0, p1, b_list = a_off_slice[a]
-                b_arr = np.array(b_list, dtype=np.int32)
-                dt_c = ctx_dt[c_idx]            # (m,)
-                jmp_c = ctx_jumps[c_idx][:, b_arr]  # (m, q-1)
-                col_c = ctx_col_idx[c_idx]      # (m, n_neigh)
-
-                # Sum J_c[:, col_c] across n_neigh -> (m, q)
-                J_sum_a = np.sum(J_c[a][col_c], axis=1)  # (m,)
-                # For each b != a:
-                # log_rate(c, b) = log_base[a, b] + 0.5*(h[b] - h[a])
-                #                + 0.5 * (sum_nb J_c[b, nb] - sum_nb J_c[a, nb])
-#                + sum_nb A_c[off_ab, nb]
-                # Vectorized over b_arr (q-1):
-                J_b = np.sum(J_c[b_arr][:, col_c], axis=2).T  # (m, q-1)
-                A_ab = np.sum(A_c[p0:p1][:, col_c], axis=2).T  # (m, q-1)
+            for a, p0, p1, b_arr, S_a, dt_c, jmp_c in state_ctx_data:
+                J_sum_a = S_a @ J_c[a]
+                J_b = S_a @ J_c[b_arr].T
+                A_ab = S_a @ A_c[p0:p1].T
 
                 lw = (
                     log_base[a, b_arr][None, :]
@@ -323,7 +322,6 @@ def fit_global_kinetic_plm(
                     + 0.5 * (J_b - J_sum_a[:, None])
                     + A_ab
                 )
-                # Smooth bound at 14.0
                 lw_safe = np.minimum(lw, 14.0)
                 rates = np.exp(lw_safe)
                 over = lw > 14.0
@@ -337,19 +335,16 @@ def fit_global_kinetic_plm(
                     d_rates = rates
 
                 nll += float(np.sum(dt_c[:, None] * rates - jmp_c * lw))
-                d_lw = dt_c[:, None] * d_rates - jmp_c  # (m, q-1)
+                d_lw = dt_c[:, None] * d_rates - jmp_c
 
                 g_h[b_arr] += 0.5 * np.sum(d_lw, axis=0)
                 g_h[a] -= 0.5 * float(np.sum(d_lw))
 
-                # Accumulate gradients into J_c and A_c across neighbor occurrences
-                d_J_sum_a = -0.5 * np.sum(d_lw, axis=1)  # (m,)
-                for k_nb in range(n_neigh):
-                    cols_k = col_c[:, k_nb]
-                    np.add.at(g_J[a], cols_k, d_J_sum_a)
-                    for idx_b, b_val in enumerate(b_list):
-                        np.add.at(g_J[b_val], cols_k, 0.5 * d_lw[:, idx_b])
-                        np.add.at(g_A[p0 + idx_b], cols_k, d_lw[:, idx_b])
+                d_J_sum_a = -0.5 * np.sum(d_lw, axis=1)
+                g_J[a] += S_a.T @ d_J_sum_a
+                grad_contrib = (S_a.T @ d_lw).T
+                g_J[b_arr] += 0.5 * grad_contrib
+                g_A[p0:p1] += grad_contrib
 
             # Smooth Huber-L1 + L2 penalty on couplings J_c, A_c
             abs_J = np.abs(J_c)

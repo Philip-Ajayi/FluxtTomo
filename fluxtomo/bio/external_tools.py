@@ -80,13 +80,39 @@ def extract_tip_dates_from_headers(records) -> dict[str, float]:
     return dates
 
 
+def _parse_dates_tsv(dates_tsv: Path) -> dict[str, float]:
+    dates: dict[str, float] = {}
+    for raw_line in dates_tsv.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t") if "\t" in line else line.split()
+        if len(parts) < 2:
+            continue
+        name, val = parts[0].strip(), parts[1].strip()
+        match = _ISO_DATE_RE.search(val)
+        if match:
+            try:
+                dt = datetime(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+                start, end = datetime(dt.year, 1, 1), datetime(dt.year + 1, 1, 1)
+                dates[name] = dt.year + (dt - start).total_seconds() / (end - start).total_seconds()
+                continue
+            except ValueError:
+                pass
+        try:
+            dates[name] = float(val)
+        except ValueError:
+            continue
+    return dates
+
+
 def run_treetime_rooting(aligned_fasta: Path, tree_path: Path, tip_dates: dict[str, float],
                          work_dir: Path, treetime_bin: str) -> Path:
     out_dir = work_dir / "treetime_out"
     out_dir.mkdir(parents=True, exist_ok=True)
     dates_path = work_dir / "treetime_dates.tsv"
-    dates_path.write_text("name\\tdate\\n" + "".join(
-        f"{name}\\t{year:.6f}\\n" for name, year in tip_dates.items()
+    dates_path.write_text("name\tdate\n" + "".join(
+        f"{name}\t{year:.6f}\n" for name, year in tip_dates.items()
     ), encoding="utf-8")
     _run_cmd([treetime_bin, "--tree", str(tree_path), "--aln", str(aligned_fasta),
               "--dates", str(dates_path), "--outdir", str(out_dir)], cwd=work_dir, timeout_sec=900)
@@ -220,6 +246,7 @@ def prepare_msa_and_tree(
     work_dir: Path,
     config: PipelineConfig,
     srv_cfg: ServerConfig | None = None,
+    dates_tsv: Path | None = None,
 ) -> ParsedAlignmentAndTree:
     """
     Full preprocessing workflow:
@@ -282,6 +309,8 @@ def prepare_msa_and_tree(
 
     if cur_tree is not None and tools.treetime is not None and len(records_check) >= 6 and is_nucleotide_alignment(records_check):
         dates = extract_tip_dates_from_headers(records_check)
+        if dates_tsv is not None and dates_tsv.exists():
+            dates.update(_parse_dates_tsv(dates_tsv))
         if len(dates) >= max(4, len(records_check) // 2):
             try:
                 cur_tree = run_treetime_rooting(cur_fasta, cur_tree, dates, work_dir, tools.treetime)
