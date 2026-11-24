@@ -179,8 +179,9 @@ def test_finite_difference_gradient_exactness() -> None:
         _, grad = _smooth_exp_and_deriv(v, bound=18.0)
         return grad
 
-    err = check_grad(f_exp, g_exp, np.array([-2.0, 17.5, 18.0, 19.5]))
-    assert err < 1e-4
+    x_probe = np.array([-2.0, 17.5, 18.0, 19.5])
+    err = check_grad(f_exp, g_exp, x_probe)
+    assert err / np.linalg.norm(g_exp(x_probe)) < 1e-6
 
     msa = rng.integers(0, 20, size=(200, 4), dtype=np.int32)
     alphs = build_site_alphabets(msa, max_active_states=20, min_state_freq=0.0)

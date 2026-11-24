@@ -372,7 +372,7 @@ def run_fluxtomo_pipeline(
         ranked_indices = sorted(
             range(n_pairs),
             key=lambda idx: -pair_records[idx].hodge.schnakenberg_C4_G,
-        )[: min(300, n_pairs)]
+        )[: min(60, n_pairs)]
 
         def _bootstrap_one(p_idx: int) -> tuple[int, float, float]:
             rec = pair_records[p_idx]

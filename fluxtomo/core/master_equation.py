@@ -126,6 +126,7 @@ def fit_conductance_master_equation(
         if edge_active_mask is None
         else np.where(edge_active_mask, reg_s, reg_s * 100.0)
     )
+    reg_alpha = min(reg_K, 0.02)
     tau_u, tau_v = tau[u_arr], tau[v_arr]
 
     off_pot = E
@@ -167,8 +168,7 @@ def fit_conductance_master_equation(
             0.5 * float(np.sum(reg_s_vec * diff_s * diff_s))
             + 0.5 * reg_J * float(np.sum(potential * potential))
             + 0.5
-            * reg_K
-            * (float(np.sum(alpha * alpha)) + float(np.sum(epistatic * epistatic)))
+            * (reg_alpha * float(np.sum(alpha * alpha)) + reg_K * float(np.sum(epistatic * epistatic)))
         )
 
         d_log_f = tau_u * deriv_f - N_fwd
@@ -183,7 +183,7 @@ def fit_conductance_master_equation(
 
         grad_alpha = np.zeros(n_alpha, dtype=np.float64)
         np.add.at(grad_alpha, edge_alpha_idx, d_half_force)
-        grad_alpha += reg_K * alpha
+        grad_alpha += reg_alpha * alpha
 
         grad_epistatic = d_half_force + reg_K * epistatic
         for mask in alpha_masks:
@@ -219,7 +219,7 @@ def fit_conductance_master_equation(
         initial,
         jac=True,
         method="L-BFGS-B",
-        options={"maxiter": maxiter, "ftol": 1e-11, "gtol": 1e-7},
+        options={"maxiter": maxiter, "ftol": 1e-14, "gtol": 1e-7},
     )
     conductance, potential, alpha, epistatic, log_f, log_r = unpack(result.x)
     potential = potential - float(np.mean(potential))

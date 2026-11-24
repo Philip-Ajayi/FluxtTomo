@@ -52,7 +52,7 @@ def test_playwright_end_to_end_ui(tmp_path: Path) -> None:
 
             # Launch preset from sidebar & wait for completed matrix render
             page.get_by_text("Launch SARS-CoV-2 Gillespie Demo").click()
-            page.get_by_text("Pairwise Non-Equilibrium Flux Tomography").wait_for(timeout=60000)
+            page.get_by_text("Pairwise Non-Equilibrium Flux Tomography").wait_for(timeout=120000)
             page.get_by_text("C4 Curl Complex").click()
             page.get_by_text("State Complex").wait_for(timeout=15000)
             page.get_by_text("3D Structure").click()

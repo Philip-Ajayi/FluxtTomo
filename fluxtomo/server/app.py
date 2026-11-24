@@ -133,8 +133,8 @@ def create_app(
             mode=info.mode,  # type: ignore[arg-type]
             max_active_states=8,
             em_rounds=2,
-            rao_teh_samples_per_round=6,
-            bootstrap_reps=12,
+            rao_teh_samples_per_round=4,
+            bootstrap_reps=8,
             run_external_baselines=False,
             n_workers=cfg.workers,
         )

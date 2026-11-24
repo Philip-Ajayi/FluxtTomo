@@ -152,8 +152,8 @@ def evaluate_chronological_split(
         top_hazard = rec.escape_edges[0].outgoing_hazard if rec.escape_edges else 0.0
         flux_scores[p_idx] = rec.hodge.schnakenberg_C4_G * (1.0 + 2.0 * top_hazard)
 
-    # Fallback: if no pair met delta_min (e.g. steady cycling), mark top-15% frequency-shifting pairs
-    if int(np.sum(labels)) == 0:
+    # Fallback: if all or zero pairs met delta_min, mark top-15% frequency-shifting pairs
+    if int(np.sum(labels)) == 0 or int(np.sum(labels)) == n_pairs:
         surges = np.zeros(n_pairs, dtype=np.float64)
         for p_idx, rec in enumerate(res_early.pair_records):
             i, j = rec.site_i, rec.site_j
