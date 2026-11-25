@@ -100,6 +100,7 @@ def fit_conductance_master_equation(
     reg_s: float = 0.05,
     reg_J: float = 0.01,
     reg_K: float = 0.015,
+    reg_K_l1: float = 0.0,
     exp_smooth_bound: float = 18.0,
     maxiter: int = 800,
     init_fit: MasterEquationFit | None = None,
@@ -164,11 +165,31 @@ def fit_conductance_master_equation(
             np.sum(tau_u * rate_f + tau_v * rate_r - N_fwd * log_f - N_rev * log_r)
         )
         diff_s = conductance - s0_prior
+        eps_k = 0.05
+        if reg_K_l1 > 0.0:
+            abs_k = np.abs(epistatic)
+            hub_k = np.where(
+                abs_k <= eps_k,
+                0.5 * (epistatic * epistatic) / eps_k,
+                abs_k - 0.5 * eps_k,
+            )
+            dhub_k = np.where(
+                abs_k <= eps_k,
+                epistatic / eps_k,
+                np.sign(epistatic),
+            )
+            reg_k_l1_val = reg_K_l1 * float(np.sum(hub_k))
+            grad_k_l1 = reg_K_l1 * dhub_k
+        else:
+            reg_k_l1_val = 0.0
+            grad_k_l1 = 0.0
+
         regularization = (
             0.5 * float(np.sum(reg_s_vec * diff_s * diff_s))
             + 0.5 * reg_J * float(np.sum(potential * potential))
             + 0.5
             * (reg_alpha * float(np.sum(alpha * alpha)) + reg_K * float(np.sum(epistatic * epistatic)))
+            + reg_k_l1_val
         )
 
         d_log_f = tau_u * deriv_f - N_fwd
@@ -185,7 +206,7 @@ def fit_conductance_master_equation(
         np.add.at(grad_alpha, edge_alpha_idx, d_half_force)
         grad_alpha += reg_alpha * alpha
 
-        grad_epistatic = d_half_force + reg_K * epistatic
+        grad_epistatic = d_half_force + reg_K * epistatic + grad_k_l1
         for mask in alpha_masks:
             grad_epistatic[mask] -= grad_epistatic[mask].mean()
 
