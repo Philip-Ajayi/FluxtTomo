@@ -72,7 +72,12 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     eq_mean_c4 = float(np.mean(eq_c4)) if eq_c4.size else 0.0
     eq_max_c4 = float(np.max(eq_c4)) if eq_c4.size else 0.0
 
-    true_fit = -land_eq.h.mean(axis=1)
+    pi_site = np.exp(-land_eq.h + land_eq.h.min(axis=1, keepdims=True))
+    pi_site /= pi_site.sum(axis=1, keepdims=True)
+    true_fit = -np.sum(
+        pi_site * (land_eq.h - land_eq.h.mean(axis=1, keepdims=True)),
+        axis=1,
+    )
     est_fit = res_eq.site_profiles["site_fitness_potential"]
     rho, _ = spearmanr(true_fit, est_fit)
     fold_spearman = float(rho) if np.isfinite(rho) else 0.0

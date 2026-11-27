@@ -365,11 +365,11 @@ def fit_global_kinetic_plm(
 
             reg = (
                 0.5 * l2_reg * float(np.sum(h * h) + np.sum(J_c * J_c) + np.sum(A_c * A_c))
-                + l1_reg * float(np.sum(hub_J) + 2.0 * np.sum(hub_A))
+                + l1_reg * float(np.sum(hub_J) + np.sum(hub_A))
             )
             g_h += l2_reg * h
             g_J += l2_reg * J_c + l1_reg * dhub_J
-            g_A += l2_reg * A_c + 2.0 * l1_reg * dhub_A
+            g_A += l2_reg * A_c + l1_reg * dhub_A
 
             # Project gradients onto zero-mean subspace per neighbor
             for k in range(n_neigh):

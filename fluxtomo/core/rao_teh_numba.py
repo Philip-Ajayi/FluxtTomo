@@ -1303,6 +1303,7 @@ def update_coupled_paths_gibbs_sweep(
     node_lik_buf = np.empty((n_nodes, max_q), dtype=np.float64)
 
     node_states = paths.node_states.copy()
+    read_node_states = node_states.copy()
     jump_offsets = paths.jump_offsets.copy()
     jump_times = paths.jump_times.copy()
     jump_to_state = paths.jump_to_state.copy()
@@ -1356,7 +1357,7 @@ def update_coupled_paths_gibbs_sweep(
                 is_leaf=tree.is_leaf,
                 leaf_obs=leaf_obs,
                 branch_len=tree.branch_len,
-                node_states=node_states,
+                node_states=read_node_states,
                 jump_offsets=jump_offsets,
                 jump_times=jump_times,
                 jump_to_state=jump_to_state,
@@ -1388,10 +1389,11 @@ def update_coupled_paths_gibbs_sweep(
         per_site_times[site] = t_list_s
         per_site_states[site] = s_list_s
 
-        if loop_idx % 16 == 15:
+        if L <= 24 or loop_idx % 16 == 15:
             jump_offsets, jump_times, jump_to_state = _pack_csr_paths(
                 n_nodes, L, per_site_times, per_site_states
             )
+            read_node_states = node_states.copy()
 
     jump_offsets, jump_times, jump_to_state = _pack_csr_paths(
         n_nodes, L, per_site_times, per_site_states
