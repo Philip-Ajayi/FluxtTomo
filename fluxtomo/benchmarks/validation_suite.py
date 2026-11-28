@@ -72,12 +72,28 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     eq_mean_c4 = float(np.mean(eq_c4)) if eq_c4.size else 0.0
     eq_max_c4 = float(np.max(eq_c4)) if eq_c4.size else 0.0
 
-    pi_site = np.exp(-land_eq.h + land_eq.h.min(axis=1, keepdims=True))
-    pi_site /= pi_site.sum(axis=1, keepdims=True)
-    true_fit = -np.sum(
-        pi_site * (land_eq.h - land_eq.h.mean(axis=1, keepdims=True)),
-        axis=1,
-    )
+    coupled_partner: dict[int, int] = {}
+    for i_p, j_p in land_eq.true_equilibrium_pairs:
+        coupled_partner[i_p] = j_p
+        coupled_partner[j_p] = i_p
+    true_fit = np.zeros(land_eq.L, dtype=np.float64)
+    for i_s in range(land_eq.L):
+        if i_s in coupled_partner:
+            j_s = coupled_partner[i_s]
+            E_pair = (
+                land_eq.h[i_s][:, None]
+                + land_eq.h[j_s][None, :]
+                + land_eq.J[i_s, j_s]
+            )
+            pi_pair = np.exp(-(E_pair - np.min(E_pair)))
+            pi_pair /= np.sum(pi_pair)
+            pi_marg = np.sum(pi_pair, axis=1)
+        else:
+            e_s = land_eq.h[i_s]
+            pi_marg = np.exp(-(e_s - np.min(e_s)))
+            pi_marg /= np.sum(pi_marg)
+        e_eff = -np.log(np.maximum(pi_marg, 1e-12))
+        true_fit[i_s] = float(np.dot(pi_marg, -(e_eff - np.mean(e_eff))))
     est_fit = res_eq.site_profiles["site_fitness_potential"]
     rho, _ = spearmanr(true_fit, est_fit)
     fold_spearman = float(rho) if np.isfinite(rho) else 0.0
