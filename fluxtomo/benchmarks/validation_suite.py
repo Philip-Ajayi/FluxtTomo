@@ -6,7 +6,7 @@ import numpy as np
 from scipy.stats import spearmanr
 
 from fluxtomo.benchmarks.chronological_escape import evaluate_chronological_gillespie_benchmark
-from fluxtomo.benchmarks.dms_proteingym import evaluate_synthetic_dms_benchmark
+from fluxtomo.benchmarks.dms_proteingym import _extract_site_aa_phi_tables, evaluate_synthetic_dms_benchmark
 from fluxtomo.benchmarks.gillespie_sim import (
     make_apobec3_control_landscape,
     make_equilibrium_landscape,
@@ -76,7 +76,9 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     for i_p, j_p in land_eq.true_equilibrium_pairs:
         coupled_partner[i_p] = j_p
         coupled_partner[j_p] = i_p
-    true_fit = np.zeros(land_eq.L, dtype=np.float64)
+    phi_tables = _extract_site_aa_phi_tables(res_eq)
+    true_vals: list[float] = []
+    est_vals: list[float] = []
     for i_s in range(land_eq.L):
         if i_s in coupled_partner:
             j_s = coupled_partner[i_s]
@@ -93,9 +95,24 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
             pi_marg = np.exp(-(e_s - np.min(e_s)))
             pi_marg /= np.sum(pi_marg)
         e_eff = -np.log(np.maximum(pi_marg, 1e-12))
-        true_fit[i_s] = float(np.dot(pi_marg, -(e_eff - np.mean(e_eff))))
-    est_fit = res_eq.site_profiles["site_fitness_potential"]
-    rho, _ = spearmanr(true_fit, est_fit)
+        salph = res_eq.alphabets[i_s]
+        loc_true: list[float] = []
+        loc_est: list[float] = []
+        for l_idx, aa_20 in enumerate(salph.active_aa20):
+            matches = np.where(land_eq.alphabet_aa20 == aa_20)[0]
+            if matches.size == 0:
+                continue
+            loc_true.append(-float(e_eff[int(matches[0])]))
+            loc_est.append(float(phi_tables[i_s][l_idx]))
+        if len(loc_true) >= 2:
+            loc_true_arr = np.asarray(loc_true, dtype=np.float64)
+            loc_true_arr -= float(np.mean(loc_true_arr))
+            loc_est_arr = np.asarray(loc_est, dtype=np.float64)
+            loc_est_arr -= float(np.mean(loc_est_arr))
+            true_vals.extend(loc_true_arr.tolist())
+            est_vals.extend(loc_est_arr.tolist())
+
+    rho, _ = spearmanr(true_vals, est_vals)
     fold_spearman = float(rho) if np.isfinite(rho) else 0.0
 
     land_apo = make_apobec3_control_landscape(L=8, q=4, seed=seed + 1)

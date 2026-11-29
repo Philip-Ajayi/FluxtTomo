@@ -160,7 +160,9 @@ def compute_site_profiles(
         # Marginalize pair folding energy by empirical partner frequencies
         E_mat = pair_e_folding[p_idx].reshape(qi, qj)
         ei_marg = E_mat @ alphabets[j].empirical_freq
+        ei_marg = ei_marg - float(np.mean(ei_marg))
         ej_marg = alphabets[i].empirical_freq @ E_mat
+        ej_marg = ej_marg - float(np.mean(ej_marg))
         site_energy_mean[i] += float(np.dot(alphabets[i].empirical_freq, ei_marg))
         site_energy_mean[j] += float(np.dot(alphabets[j].empirical_freq, ej_marg))
         site_counts[i] += 1.0
