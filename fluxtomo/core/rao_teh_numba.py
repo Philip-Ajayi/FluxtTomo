@@ -147,6 +147,11 @@ def _expm_ctmc_njit(Q: np.ndarray, dt: float) -> np.ndarray:
 
 
 @nb.njit(cache=True)
+def _seed_numba_rng_njit(seed: int) -> None:
+    np.random.seed(seed)
+
+
+@nb.njit(cache=True)
 def _sample_categorical_njit(probs: np.ndarray) -> int:
     tot = 0.0
     for i in range(probs.shape[0]):
@@ -966,6 +971,7 @@ def sample_round1_independent_paths(
     Round 1 linear-time O(N * q) per-site Rao-Teh traversal across all L sites.
     """
     np.random.seed(seed)
+    _seed_numba_rng_njit(int(seed) & 0x7FFFFFFF)
     n_nodes = tree.n_nodes
     L = msa_local.shape[1]
     node_states = np.zeros((n_nodes, L), dtype=np.int16)
@@ -1286,6 +1292,7 @@ def update_coupled_paths_gibbs_sweep(
     Rao-Teh uniformization conditioned on neighbor trajectories {x_j(t)}.
     """
     np.random.seed(seed)
+    _seed_numba_rng_njit(int(seed) & 0x7FFFFFFF)
     n_nodes = tree.n_nodes
     L = msa_local.shape[1]
     leaf_mask = tree.is_leaf

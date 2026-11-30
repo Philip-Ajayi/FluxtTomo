@@ -128,6 +128,7 @@ def fit_conductance_master_equation(
         else np.where(edge_active_mask, reg_s, reg_s * 100.0)
     )
     reg_alpha = min(reg_K, 0.02)
+    edge_l1_vec = reg_K_l1 * np.sqrt(np.maximum(N_fwd + N_rev, 0.0) + 1.0)
     tau_u, tau_v = tau[u_arr], tau[v_arr]
 
     off_pot = E
@@ -178,8 +179,8 @@ def fit_conductance_master_equation(
                 epistatic / eps_k,
                 np.sign(epistatic),
             )
-            reg_k_l1_val = reg_K_l1 * float(np.sum(hub_k))
-            grad_k_l1 = reg_K_l1 * dhub_k
+            reg_k_l1_val = float(np.sum(edge_l1_vec * hub_k))
+            grad_k_l1 = edge_l1_vec * dhub_k
         else:
             reg_k_l1_val = 0.0
             grad_k_l1 = 0.0
