@@ -224,7 +224,7 @@ def run_fluxtomo_pipeline(
                     site_neighbors=plm_result.site_neighbors,
                     coupling_pot_list=plm_result.coupling_pot_list,
                     coupling_kin_list=plm_result.coupling_kin_list,
-                    seed=config.seed + em_idx * 1000 + draw_idx * 17,
+                    seed=config.seed + (em_idx + 1) * 1000 + draw_idx * 17,
                 )
             elif draw_idx > 0:
                 current_paths, _ = sample_round1_independent_paths(
@@ -234,7 +234,7 @@ def run_fluxtomo_pipeline(
                     mode=config.mode,
                     kappa_ts_tv=config.transition_transversion_ratio,
                     apobec_ct_bias=config.apobec_ct_bias,
-                    seed=config.seed + em_idx * 1000 + draw_idx * 17,
+                    seed=config.seed + (em_idx + 1) * 1000 + draw_idx * 17,
                 )
 
             stats = accumulate_pairwise_stats(
