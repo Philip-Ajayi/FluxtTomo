@@ -30,8 +30,8 @@ class PipelineConfig(BaseModel):
 
     # Global L-site kinetic pseudolikelihood to strip transitive 1-2-3 chains
     use_global_kinetic_plm: bool = True
-    plm_l1_reg: float = Field(default=0.25, ge=0.0)
-    plm_l2_reg: float = Field(default=0.04, ge=1e-6)
+    plm_l1_reg: float = Field(default=0.025, ge=0.0)
+    plm_l2_reg: float = Field(default=0.01, ge=1e-6)
     plm_max_neighbors: int = Field(default=32, ge=2, le=128)
 
     # Conductance-parameterized master equation penalties

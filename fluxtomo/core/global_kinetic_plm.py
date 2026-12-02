@@ -143,7 +143,7 @@ def _extract_site_context_stats_njit(
 
 def fit_global_kinetic_plm(
     tree: BinaryTreeArrays,
-    paths: CoupledBranchPaths,
+    paths: CoupledBranchPaths | list[CoupledBranchPaths],
     alphabets: list[SiteAlphabet],
     base_Q_list: list[np.ndarray],
     screened_pairs: np.ndarray,
@@ -160,6 +160,8 @@ def fit_global_kinetic_plm(
                                                      + A_{ij}(a->b, x_j)]
     with smooth Huber-L1 + L2 regularization so indirect chains 1-2-3 are shrunk to zero.
     """
+    path_list = paths if isinstance(paths, list) else [paths]
+    inv_n_paths = 1.0 / float(max(len(path_list), 1))
     L = len(alphabets)
     # Build per-site top-max_neighbors adjacency list from screened pairs
     adj_lists: list[list[tuple[float, int]]] = [[] for _ in range(L)]
@@ -195,54 +197,51 @@ def fit_global_kinetic_plm(
         np.cumsum(neigh_q, out=neigh_q_offsets[1:])
         tot_nq = int(neigh_q_offsets[-1])
 
-        seg_neigh, seg_state, seg_dt, seg_jump = _extract_site_context_stats_njit(
-            site=site,
-            q=q,
-            neighbors=neigh,
-            neigh_q=neigh_q,
-            neigh_q_offsets=neigh_q_offsets[:-1],
-            total_neigh_dim=tot_nq,
-            n_nodes=tree.n_nodes,
-            root=tree.root,
-            L=L,
-            parent=tree.parent,
-            branch_len=tree.branch_len,
-            node_states=paths.node_states,
-            jump_offsets=paths.jump_offsets,
-            jump_times=paths.jump_times,
-            jump_to_state=paths.jump_to_state,
-        )
-
-        # Group identical (cur_s, seg_neigh) contexts to speed up L-BFGS-B by ~20x
-        # Hash rows to compact unique contexts
-        if seg_state.size == 0:
-            coupling_pot_list.append(np.zeros((q, tot_nq), dtype=np.float64))
-            coupling_kin_list.append(np.zeros((q * q, tot_nq), dtype=np.float64))
-            continue
-
-        # Build compact tuple keys for exact segment aggregation
         ctx_map: dict[bytes, int] = {}
         ctx_states_l: list[int] = []
         ctx_neigh_l: list[np.ndarray] = []
         ctx_dt_l: list[float] = []
         ctx_jumps_l: list[np.ndarray] = []
 
-        for r_idx in range(seg_state.size):
-            st = int(seg_state[r_idx])
-            nb_row = seg_neigh[r_idx]
-            key = bytes([st]) + nb_row.tobytes()
-            cid = ctx_map.get(key)
-            if cid is None:
-                cid = len(ctx_states_l)
-                ctx_map[key] = cid
-                ctx_states_l.append(st)
-                ctx_neigh_l.append(nb_row.copy())
-                ctx_dt_l.append(0.0)
-                ctx_jumps_l.append(np.zeros(q, dtype=np.float64))
-            ctx_dt_l[cid] += float(seg_dt[r_idx])
-            jt = int(seg_jump[r_idx])
-            if 0 <= jt < q and jt != st:
-                ctx_jumps_l[cid][jt] += 1.0
+        for p_item in path_list:
+            seg_neigh, seg_state, seg_dt, seg_jump = _extract_site_context_stats_njit(
+                site=site,
+                q=q,
+                neighbors=neigh,
+                neigh_q=neigh_q,
+                neigh_q_offsets=neigh_q_offsets[:-1],
+                total_neigh_dim=tot_nq,
+                n_nodes=tree.n_nodes,
+                root=tree.root,
+                L=L,
+                parent=tree.parent,
+                branch_len=tree.branch_len,
+                node_states=p_item.node_states,
+                jump_offsets=p_item.jump_offsets,
+                jump_times=p_item.jump_times,
+                jump_to_state=p_item.jump_to_state,
+            )
+            for r_idx in range(seg_state.size):
+                st = int(seg_state[r_idx])
+                nb_row = seg_neigh[r_idx]
+                key = bytes([st]) + nb_row.tobytes()
+                cid = ctx_map.get(key)
+                if cid is None:
+                    cid = len(ctx_states_l)
+                    ctx_map[key] = cid
+                    ctx_states_l.append(st)
+                    ctx_neigh_l.append(nb_row.copy())
+                    ctx_dt_l.append(0.0)
+                    ctx_jumps_l.append(np.zeros(q, dtype=np.float64))
+                ctx_dt_l[cid] += float(seg_dt[r_idx]) * inv_n_paths
+                jt = int(seg_jump[r_idx])
+                if 0 <= jt < q and jt != st:
+                    ctx_jumps_l[cid][jt] += inv_n_paths
+
+        if not ctx_states_l:
+            coupling_pot_list.append(np.zeros((q, tot_nq), dtype=np.float64))
+            coupling_kin_list.append(np.zeros((q * q, tot_nq), dtype=np.float64))
+            continue
 
         n_ctx = len(ctx_states_l)
         ctx_state = np.array(ctx_states_l, dtype=np.int32)

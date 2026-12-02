@@ -144,6 +144,20 @@ def run_fluxtomo_pipeline(
         seed=config.seed,
     )
 
+    plm_paths_pool: list[CoupledBranchPaths] = [paths_r1]
+    if config.use_global_kinetic_plm and L >= 2:
+        for r_extra in range(1, 4):
+            p_ex, _ = sample_round1_independent_paths(
+                tree=tree,
+                msa_local=msa_local,
+                alphabets=alphabets,
+                mode=config.mode,
+                kappa_ts_tv=config.transition_transversion_ratio,
+                apobec_ct_bias=config.apobec_ct_bias,
+                seed=config.seed + r_extra * 97,
+            )
+            plm_paths_pool.append(p_ex)
+
     emit("pair_screening", 0.22, None)
     pairs, screen_scores = screen_informative_and_directional_pairs(
         tree=tree,
@@ -192,7 +206,7 @@ def run_fluxtomo_pipeline(
             emit(f"em_round_{em_idx + 1}_plm", frac, None)
             plm_result = fit_global_kinetic_plm(
                 tree=tree,
-                paths=current_paths,
+                paths=plm_paths_pool,
                 alphabets=alphabets,
                 base_Q_list=base_Q_list,
                 screened_pairs=pairs,
@@ -212,6 +226,8 @@ def run_fluxtomo_pipeline(
         round_tau = [np.zeros(cpx.V, dtype=np.float64) for cpx in pair_cpx]
         round_nf = [np.zeros(cpx.E, dtype=np.float64) for cpx in pair_cpx]
         round_nr = [np.zeros(cpx.E, dtype=np.float64) for cpx in pair_cpx]
+
+        next_plm_pool: list[CoupledBranchPaths] = []
 
         for draw_idx in range(n_draws):
             if plm_result is not None and n_pairs > 0:
@@ -237,6 +253,8 @@ def run_fluxtomo_pipeline(
                     seed=config.seed + (em_idx + 1) * 1000 + draw_idx * 17,
                 )
 
+            next_plm_pool.append(current_paths)
+
             stats = accumulate_pairwise_stats(
                 tree=tree,
                 paths=current_paths,
@@ -249,6 +267,9 @@ def run_fluxtomo_pipeline(
                 round_tau[p_idx] += stats.tau_joint[p_idx]
                 round_nf[p_idx] += stats.N_fwd_list[p_idx]
                 round_nr[p_idx] += stats.N_rev_list[p_idx]
+
+        if next_plm_pool:
+            plm_paths_pool = next_plm_pool
 
         for p_idx in range(n_pairs):
             round_tau[p_idx] /= float(n_draws)
