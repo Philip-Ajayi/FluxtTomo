@@ -255,33 +255,23 @@ def fit_global_kinetic_plm(
         log_base = np.log(np.maximum(base_Q, 1e-12))
 
         # Parameter vector: [h, single-site antisymmetric alpha, J, A]
-        off_pairs: list[tuple[int, int]] = [
-            (a, b) for a in range(q) for b in range(q) if a != b
-        ]
-        n_off = len(off_pairs)
-
         sz_h = q
         sz_alpha = q * (q - 1) // 2
         sz_J = q * tot_nq
-        sz_A = n_off * tot_nq
+        sz_A = sz_alpha * tot_nq
         dim = sz_h + sz_alpha + sz_J + sz_A
 
         pair_idx_map = {
             (u, v): idx
-            for idx, (u, v) in enumerate(
-                (x, y) for x in range(q) for y in range(x + 1, q)
-            )
+            for idx, (u, v) in enumerate((x, y) for x in range(q) for y in range(x + 1, q))
         }
         state_ctx_indices = [np.where(ctx_state == a)[0] for a in range(q)]
         state_ctx_data = []
-        pos = 0
         for a in range(q):
             c_idx = state_ctx_indices[a]
-            p0, p1 = pos, pos + q - 1
-            b_list = [b for b in range(q) if b != a]
-            pos += q - 1
             if c_idx.size == 0:
                 continue
+            b_list = [b for b in range(q) if b != a]
             col_c = ctx_col_idx[c_idx]
             m = c_idx.size
             row_idx = np.repeat(np.arange(m, dtype=np.int32), n_neigh)
@@ -291,10 +281,7 @@ def fit_global_kinetic_plm(
             )
             b_arr = np.array(b_list, dtype=np.int32)
             alpha_idx_a = np.array(
-                [
-                    pair_idx_map[(a, b)] if a < b else pair_idx_map[(b, a)]
-                    for b in b_list
-                ],
+                [pair_idx_map[(a, b)] if a < b else pair_idx_map[(b, a)] for b in b_list],
                 dtype=np.int32,
             )
             alpha_sgn_a = np.array(
@@ -303,9 +290,7 @@ def fit_global_kinetic_plm(
             )
             dt_c = ctx_dt[c_idx]
             jmp_c = ctx_jumps[c_idx][:, b_arr]
-            state_ctx_data.append(
-                (a, p0, p1, b_arr, alpha_idx_a, alpha_sgn_a, S_a, dt_c, jmp_c)
-            )
+            state_ctx_data.append((a, b_arr, alpha_idx_a, alpha_sgn_a, S_a, dt_c, jmp_c))
 
         eps_huber = 0.02
         off_J = sz_h + sz_alpha
@@ -315,7 +300,7 @@ def fit_global_kinetic_plm(
             h = theta[:sz_h]
             alpha_v = theta[sz_h:off_J]
             J = theta[off_J:off_A].reshape(q, tot_nq)
-            A = theta[off_A:].reshape(n_off, tot_nq)
+            A = theta[off_A:].reshape(sz_alpha, tot_nq)
 
             J_c = J.copy()
             A_c = A.copy()
@@ -328,22 +313,12 @@ def fit_global_kinetic_plm(
             g_h = np.zeros(q, dtype=np.float64)
             g_alpha = np.zeros(sz_alpha, dtype=np.float64)
             g_J = np.zeros((q, tot_nq), dtype=np.float64)
-            g_A = np.zeros((n_off, tot_nq), dtype=np.float64)
+            g_A = np.zeros((sz_alpha, tot_nq), dtype=np.float64)
 
-            for (
-                a,
-                p0,
-                p1,
-                b_arr,
-                alpha_idx_a,
-                alpha_sgn_a,
-                S_a,
-                dt_c,
-                jmp_c,
-            ) in state_ctx_data:
+            for a, b_arr, alpha_idx_a, alpha_sgn_a, S_a, dt_c, jmp_c in state_ctx_data:
                 J_sum_a = S_a @ J_c[a]
                 J_b = S_a @ J_c[b_arr].T
-                A_ab = S_a @ A_c[p0:p1].T
+                A_ab = (S_a @ A_c[alpha_idx_a].T) * alpha_sgn_a[None, :]
 
                 lw = (
                     log_base[a, b_arr][None, :]
@@ -374,9 +349,8 @@ def fit_global_kinetic_plm(
 
                 d_J_sum_a = -0.5 * np.sum(d_lw, axis=1)
                 g_J[a] += S_a.T @ d_J_sum_a
-                grad_contrib = (S_a.T @ d_lw).T
-                g_J[b_arr] += 0.5 * grad_contrib
-                g_A[p0:p1] += grad_contrib
+                g_J[b_arr] += 0.5 * (S_a.T @ d_lw).T
+                g_A[alpha_idx_a] += (S_a.T @ (d_lw * alpha_sgn_a[None, :])).T
 
             abs_J = np.abs(J_c)
             hub_J = np.where(
@@ -434,7 +408,7 @@ def fit_global_kinetic_plm(
             options={"maxiter": 180, "ftol": 1e-8, "gtol": 1e-5},
         )
         J_fit = res.x[off_J:off_A].reshape(q, tot_nq)
-        A_fit = res.x[off_A:].reshape(n_off, tot_nq)
+        A_fit = res.x[off_A:].reshape(sz_alpha, tot_nq)
         for k in range(n_neigh):
             s0, s1 = int(neigh_q_offsets[k]), int(neigh_q_offsets[k + 1])
             J_fit[:, s0:s1] -= J_fit[:, s0:s1].mean(axis=1, keepdims=True)
@@ -443,11 +417,12 @@ def fit_global_kinetic_plm(
             nb_site = int(neigh[k])
             fn_j = float(np.linalg.norm(J_fit[:, s0:s1]))
             fn_a = float(np.linalg.norm(A_fit[:, s0:s1]))
-            raw_dir_strength[site, nb_site] = np.sqrt(fn_j * fn_j + fn_a * fn_a)
+            raw_dir_strength[site, nb_site] = np.sqrt(fn_j * fn_j + 2.0 * fn_a * fn_a)
 
         A_full = np.zeros((q * q, tot_nq), dtype=np.float64)
-        for p_id, (a, b) in enumerate(off_pairs):
-            A_full[a * q + b] = A_fit[p_id]
+        for (u, v), p_id in pair_idx_map.items():
+            A_full[u * q + v] = A_fit[p_id]
+            A_full[v * q + u] = -A_fit[p_id]
 
         coupling_pot_list.append(J_fit)
         coupling_kin_list.append(A_full)
