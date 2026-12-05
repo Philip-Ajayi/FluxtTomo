@@ -145,18 +145,6 @@ def run_fluxtomo_pipeline(
     )
 
     plm_paths_pool: list[CoupledBranchPaths] = [paths_r1]
-    if config.use_global_kinetic_plm and L >= 2:
-        for r_extra in range(1, 4):
-            p_ex, _ = sample_round1_independent_paths(
-                tree=tree,
-                msa_local=msa_local,
-                alphabets=alphabets,
-                mode=config.mode,
-                kappa_ts_tv=config.transition_transversion_ratio,
-                apobec_ct_bias=config.apobec_ct_bias,
-                seed=config.seed + r_extra * 97,
-            )
-            plm_paths_pool.append(p_ex)
 
     emit("pair_screening", 0.22, None)
     pairs, screen_scores = screen_informative_and_directional_pairs(
@@ -236,7 +224,7 @@ def run_fluxtomo_pipeline(
                     paths=current_paths,
                     msa_local=msa_local,
                     alphabets=alphabets,
-                    base_Q_list=plm_result.eff_base_Q_list,
+                    base_Q_list=base_Q_list,
                     site_neighbors=plm_result.site_neighbors,
                     coupling_pot_list=plm_result.coupling_pot_list,
                     coupling_kin_list=plm_result.coupling_kin_list,

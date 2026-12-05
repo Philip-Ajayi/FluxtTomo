@@ -58,7 +58,7 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         min_state_freq=0.005,
         max_screened_pairs_per_site=12.0,
         em_rounds=2,
-        rao_teh_samples_per_round=10,
+        rao_teh_samples_per_round=12,
         use_global_kinetic_plm=True,
         bootstrap_reps=0,
         n_workers=2,
