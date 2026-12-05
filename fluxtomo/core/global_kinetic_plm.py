@@ -26,6 +26,7 @@ class GlobalKineticPLMResult:
     coupling_kin_list: list[np.ndarray]
     direct_score_matrix: np.ndarray
     pair_direct_scores: np.ndarray
+    eff_base_Q_list: list[np.ndarray]
 
 
 @nb.njit(cache=True)
@@ -180,6 +181,7 @@ def fit_global_kinetic_plm(
 
     coupling_pot_list: list[np.ndarray] = []
     coupling_kin_list: list[np.ndarray] = []
+    eff_base_Q_list: list[np.ndarray] = []
     raw_dir_strength = np.zeros((L, L), dtype=np.float64)
 
     for site in range(L):
@@ -190,6 +192,7 @@ def fit_global_kinetic_plm(
         if n_neigh == 0:
             coupling_pot_list.append(np.zeros((q, 0), dtype=np.float64))
             coupling_kin_list.append(np.zeros((q * q, 0), dtype=np.float64))
+            eff_base_Q_list.append(base_Q.copy())
             continue
 
         neigh_q = np.array([alphabets[int(j)].q_eff for j in neigh], dtype=np.int32)
@@ -241,6 +244,7 @@ def fit_global_kinetic_plm(
         if not ctx_states_l:
             coupling_pot_list.append(np.zeros((q, tot_nq), dtype=np.float64))
             coupling_kin_list.append(np.zeros((q * q, tot_nq), dtype=np.float64))
+            eff_base_Q_list.append(base_Q.copy())
             continue
 
         n_ctx = len(ctx_states_l)
@@ -385,12 +389,12 @@ def fit_global_kinetic_plm(
                     + np.sum(J_c * J_c)
                     + np.sum(A_c * A_c)
                 )
-                + l1_reg * float(np.sum(hub_J) + np.sum(hub_A))
+                + l1_reg * float(np.sum(hub_J) + 2.0 * np.sum(hub_A))
             )
             g_h += l2_reg * h
             g_alpha += l2_reg * alpha_v
             g_J += l2_reg * J_c + l1_reg * dhub_J
-            g_A += l2_reg * A_c + l1_reg * dhub_A
+            g_A += l2_reg * A_c + 2.0 * l1_reg * dhub_A
 
             for k in range(n_neigh):
                 s0, s1 = int(neigh_q_offsets[k]), int(neigh_q_offsets[k + 1])
@@ -424,6 +428,26 @@ def fit_global_kinetic_plm(
             A_full[u * q + v] = A_fit[p_id]
             A_full[v * q + u] = -A_fit[p_id]
 
+        h_fit = res.x[:sz_h]
+        alpha_fit = res.x[sz_h:off_J]
+        eff_Q = np.zeros((q, q), dtype=np.float64)
+        for a_i in range(q):
+            for b_i in range(q):
+                if a_i == b_i:
+                    continue
+                a_val = (
+                    alpha_fit[pair_idx_map[(a_i, b_i)]]
+                    if a_i < b_i
+                    else -alpha_fit[pair_idx_map[(b_i, a_i)]]
+                )
+                l_shift = max(
+                    -10.0,
+                    min(10.0, 0.5 * float(h_fit[b_i] - h_fit[a_i]) + float(a_val)),
+                )
+                eff_Q[a_i, b_i] = float(base_Q[a_i, b_i]) * float(np.exp(l_shift))
+        np.fill_diagonal(eff_Q, -np.sum(eff_Q, axis=1))
+        eff_base_Q_list.append(eff_Q)
+
         coupling_pot_list.append(J_fit)
         coupling_kin_list.append(A_full)
 
@@ -450,4 +474,5 @@ def fit_global_kinetic_plm(
         coupling_kin_list=coupling_kin_list,
         direct_score_matrix=apc_mat,
         pair_direct_scores=pair_direct_scores,
+        eff_base_Q_list=eff_base_Q_list,
     )

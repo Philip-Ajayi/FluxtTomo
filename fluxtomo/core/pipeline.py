@@ -236,7 +236,7 @@ def run_fluxtomo_pipeline(
                     paths=current_paths,
                     msa_local=msa_local,
                     alphabets=alphabets,
-                    base_Q_list=base_Q_list,
+                    base_Q_list=plm_result.eff_base_Q_list,
                     site_neighbors=plm_result.site_neighbors,
                     coupling_pot_list=plm_result.coupling_pot_list,
                     coupling_kin_list=plm_result.coupling_kin_list,
