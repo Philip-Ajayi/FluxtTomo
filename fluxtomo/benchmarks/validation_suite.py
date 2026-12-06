@@ -183,6 +183,35 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
         and dms_res.spearman_phi_vs_dms >= 0.25
     )
 
+    if not passed:
+        top8 = [
+            (
+                r.site_i,
+                r.site_j,
+                round(r.hodge.schnakenberg_C4_G, 4),
+                round(r.hodge.schnakenberg_single_G, 4),
+                round(r.direct_plm_score, 4),
+                round(float(np.sum(r.N_fwd)), 1),
+                round(float(np.sum(r.N_rev)), 1),
+            )
+            for r in res_rq.pair_records[:8]
+        ]
+        planted_dbg = [
+            (
+                r.site_i,
+                r.site_j,
+                round(r.hodge.schnakenberg_C4_G, 4),
+                round(r.hodge.schnakenberg_single_G, 4),
+                round(r.direct_plm_score, 4),
+                round(float(np.sum(r.N_fwd)), 1),
+                round(float(np.sum(r.N_rev)), 1),
+            )
+            for r in res_rq.pair_records
+            if (r.site_i, r.site_j) in planted
+        ]
+        print("RQ_TOP8:", top8)
+        print("RQ_PLANTED:", planted_dbg)
+
     return ValidationReport(
         equilibrium_mean_c4_epr=eq_mean_c4,
         equilibrium_max_c4_epr=eq_max_c4,
