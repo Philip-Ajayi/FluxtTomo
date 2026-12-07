@@ -53,7 +53,7 @@ def _compute_auroc(scores: np.ndarray, labels: np.ndarray) -> float:
 
 def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationReport:
     cfg = PipelineConfig(
-        mode="viral_codon_nt",
+        mode="protein_aa",
         max_active_states=6,
         min_state_freq=0.005,
         max_screened_pairs_per_site=12.0,
@@ -125,7 +125,7 @@ def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationRep
     apo_fp_ratio = apo_mean_c4 / max(apo_mean_single, 1e-6)
 
     land_rq = make_red_queen_chain_landscape(L=10, q=4, seed=seed + 2)
-    sim_rq = simulate_tree_gillespie(land_rq, n_tips=n_tips, mean_height=2.4, seed=seed + 2)
+    sim_rq = simulate_tree_gillespie(land_rq, n_tips=n_tips, mean_height=1.6, seed=seed + 2)
     res_rq = run_fluxtomo_pipeline(sim_rq.tree, sim_rq.msa_aa20, cfg)
 
     planted = land_rq.true_epistatic_pairs
