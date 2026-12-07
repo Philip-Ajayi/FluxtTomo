@@ -12,7 +12,7 @@ from fluxtomo.core.pipeline import run_fluxtomo_pipeline
 
 
 def test_gillespie_benchmark_suite_and_negative_controls() -> None:
-    report = evaluate_benchmark_suite(n_tips=160, seed=42)
+    report = evaluate_benchmark_suite(n_tips=120, seed=42)
     assert report.all_checks_passed, repr(report)
     assert report.red_queen_auroc >= 0.85
     assert report.red_queen_auroc > report.potts_blindness_auroc

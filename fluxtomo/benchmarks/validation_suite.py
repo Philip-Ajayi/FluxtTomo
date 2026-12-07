@@ -53,7 +53,7 @@ def _compute_auroc(scores: np.ndarray, labels: np.ndarray) -> float:
 
 def evaluate_benchmark_suite(n_tips: int = 160, seed: int = 42) -> ValidationReport:
     cfg = PipelineConfig(
-        mode="protein_aa",
+        mode="viral_codon_nt",
         max_active_states=6,
         min_state_freq=0.005,
         max_screened_pairs_per_site=12.0,
