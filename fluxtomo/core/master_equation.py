@@ -122,10 +122,12 @@ def fit_conductance_master_equation(
     ):
         raise ValueError("Input array dimensions do not match HammingComplex (V, E).")
 
+    edge_obs = np.maximum(N_fwd + N_rev, 0.0)
+    reg_s_base = reg_s / (1.0 + edge_obs)
     reg_s_vec = (
-        np.full(E, reg_s, dtype=np.float64)
+        reg_s_base
         if edge_active_mask is None
-        else np.where(edge_active_mask, reg_s, reg_s * 100.0)
+        else np.where(edge_active_mask, reg_s_base, reg_s * 100.0)
     )
     reg_alpha = min(reg_K, 0.02)
     tau_u, tau_v = tau[u_arr], tau[v_arr]
