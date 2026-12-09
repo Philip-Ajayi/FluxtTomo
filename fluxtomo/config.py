@@ -38,7 +38,7 @@ class PipelineConfig(BaseModel):
     reg_s: float = Field(default=0.05, ge=1e-6)
     reg_J: float = Field(default=0.01, ge=1e-6)
     reg_K: float = Field(default=0.05, ge=1e-6)
-    reg_K_l1: float = Field(default=0.48, ge=0.0)
+    reg_K_l1: float = Field(default=0.50, ge=0.0)
     exp_smooth_bound: float = Field(default=18.0, ge=8.0, le=30.0)
 
     # Viable complex topology and statistical calibration

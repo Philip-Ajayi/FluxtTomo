@@ -225,8 +225,6 @@ def make_red_queen_chain_landscape(L: int = 12, q: int = 4, seed: int = 30) -> G
     K_curl = np.zeros((L, L, q, q, q), dtype=np.float64)
 
     def _plant_c4(i: int, j: int, strength: float = 2.8) -> None:
-        h[i, :2] = 0.0
-        h[j, :2] = 0.0
         K_curl[i, j, 0, 1, 0] += strength
         K_curl[i, j, 1, 0, 0] -= strength
         K_curl[i, j, 1, 0, 1] += strength

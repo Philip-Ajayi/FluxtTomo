@@ -321,7 +321,6 @@ def run_fluxtomo_pipeline(
 
         d_sc = float(direct_scores[p_idx])
         is_dir = bool(d_sc >= direct_thresh) if plm_result is not None else True
-        pair_k_l1 = config.reg_K_l1 if is_dir else config.reg_K_l1 * 1.5
 
         tot_tau = float(np.sum(tau))
         tot_jmp = float(np.sum(nf + nr))
@@ -342,7 +341,7 @@ def run_fluxtomo_pipeline(
             reg_s=config.reg_s,
             reg_J=config.reg_J,
             reg_K=config.reg_K,
-            reg_K_l1=pair_k_l1,
+            reg_K_l1=config.reg_K_l1,
             exp_smooth_bound=config.exp_smooth_bound,
         )
         hodge = compute_hodge_tomography(
@@ -422,7 +421,7 @@ def run_fluxtomo_pipeline(
                     reg_s=config.reg_s,
                     reg_J=config.reg_J,
                     reg_K=config.reg_K,
-                    reg_K_l1=(config.reg_K_l1 if rec.is_direct_coupling else config.reg_K_l1 * 1.5),
+                    reg_K_l1=config.reg_K_l1,
                     exp_smooth_bound=config.exp_smooth_bound,
                     maxiter=120,
                     init_fit=rec.fit,
