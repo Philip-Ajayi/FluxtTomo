@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software in research, academic work, or applications, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: Ajayi
+    given-names: Philip Gigaloluwa
+    orcid: "https://orcid.org/0009-0002-1692-7612"
+title: "FluxTomo: Conductance-Parameterized Non-Equilibrium Evolutionary Flux Tomography"
+version: 1.0.0
+date-released: 2026-03-30
+url: "https://github.com/Philip-Ajayi/FluxtTomo"
+repository-code: "https://github.com/Philip-Ajayi/FluxtTomo"
+keywords:
+  - evolutionary flux tomography
+  - non-equilibrium thermodynamics
+  - discrete Hodge decomposition
+  - phylogenetics
+  - epistasis
+license: MIT

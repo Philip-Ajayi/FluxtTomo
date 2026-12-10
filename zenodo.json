@@ -1,0 +1,27 @@
+{
+  "creators": [
+    {
+      "name": "Ajayi, Philip Gigaloluwa",
+      "orcid": "0009-0002-1692-7612"
+    }
+  ],
+  "title": "FluxTomo: Conductance-Parameterized Non-Equilibrium Evolutionary Flux Tomography on Phylogenetic Trees",
+  "description": "FluxTomo is a computational engine for non-equilibrium evolutionary flux tomography on phylogenetic trees. Starting from a sequence alignment, rooted phylogeny, and optional 3D structure, it infers continuous-time non-equilibrium evolutionary probability currents and applies orthogonal and Onsager G-metric discrete Hodge-Helmholtz decompositions on product complexes. The framework separates conservative folding stability, single-site mutational rotational asymmetries, and epistatic C4 cycle entropy production.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "mit",
+  "keywords": [
+    "evolutionary flux tomography",
+    "non-equilibrium thermodynamics",
+    "discrete Hodge decomposition",
+    "phylogenetics",
+    "epistasis",
+    "master equation",
+    "viral evolution"
+  ],
+  "communities": [
+    {
+      "identifier": "evolutionary-biology"
+    }
+  ]
+}

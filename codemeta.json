@@ -1,0 +1,27 @@
+{
+  "@context": "https://doi.org/10.6084/m9.figshare.603362",
+  "@type": "SoftwareSourceCode",
+  "name": "FluxTomo",
+  "version": "1.0.0",
+  "description": "Conductance-parameterized non-equilibrium evolutionary flux tomography engine on phylogenetic trees with discrete Hodge-Helmholtz decomposition.",
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Philip Gigaloluwa",
+      "familyName": "Ajayi",
+      "@id": "https://orcid.org/0009-0002-1692-7612"
+    }
+  ],
+  "codeRepository": "https://github.com/Philip-Ajayi/FluxtTomo",
+  "license": "https://spdx.org/licenses/MIT",
+  "programmingLanguage": [
+    "Python",
+    "Numba",
+    "TypeScript"
+  ],
+  "applicationCategory": "Evolutionary Systems Biology & Computational Phylogenetics",
+  "targetProduct": {
+    "@type": "SoftwareApplication",
+    "operatingSystem": "Linux, macOS, Windows"
+  }
+}

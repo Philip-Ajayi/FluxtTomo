@@ -1,5 +1,13 @@
 # FluxTomo — Conductance-Parameterized Non-Equilibrium Evolutionary Flux Tomography
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.PENDING.svg)](https://doi.org/10.5281/zenodo.PENDING)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![CI](https://github.com/Philip-Ajayi/FluxtTomo/actions/workflows/ci.yml/badge.svg)](https://github.com/Philip-Ajayi/FluxtTomo/actions/workflows/ci.yml)
+
+> ### Abstract
+> Classical phylogenetic substitution models and co-evolutionary Potts landscapes enforce detailed balance, collapsing directional arms races, permissive-compensatory cascades, and asymmetric host-editing pressures into static equilibrium energies. Here we present **FluxTomo**, a conductance-parameterized non-equilibrium statistical physics engine for sequence alignments on rooted phylogenies. Using a linear-time Felsenstein and piecewise-constant Rao-Teh uniformization sampler coupled to a sparse L-site kinetic pseudolikelihood, FluxTomo removes indirect transitive chains and inverts a globally convex master equation through Grassmann-Taksar-Heyman elimination. Exact Künneth Hodge decomposition and Onsager logarithmic-mean G-metric partitioning isolate conservative folding stability from pure epistatic C4 cycle entropy production, with non-negative cycle entropy production.
+
+
 **FluxTomo** removes the 60-year time-reversibility (detailed-balance) constraint from phylogenetic and co-evolutionary sequence analysis. Starting from a sequence alignment (`FASTA`), an optional rooted tree (`Newick`), and an optional 3D structure (`PDB`/`mmCIF`), FluxTomo infers continuous-time non-equilibrium evolutionary probability currents along the phylogeny and applies **Exact Orthogonal & Onsager $G$-Metric Discrete Hodge-Helmholtz Decomposition** on $K_{q_i} \square K_{q_j}$ complexes.
 
 It strictly decouples:
