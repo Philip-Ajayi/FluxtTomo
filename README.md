@@ -40,7 +40,7 @@ It strictly decouples:
 
 ### 1. Clone the Repository
 ```bash
-git clone <your-repo-url> fluxtomo
+git clone https://github.com/Philip-Ajayi/FluxtTomo.git fluxtomo
 cd fluxtomo
 cp .env.example .env
 ```
